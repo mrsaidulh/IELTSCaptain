@@ -1,4 +1,4 @@
-# IELTS website
+# IELTS Captain website
 
 React (Vite) website with a Node.js/Express API and a MySQL or SQLite database.
 Students can browse courses, register, pay by bKash or Nagad, and study their lessons.

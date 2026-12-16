@@ -1,11 +1,11 @@
 // Your business details. Change them here and the whole website updates.
 export const site = {
-  name: 'IELTS Revolution',
+  name: 'IELTS Captain',
   logo: '/images/logo.png',
   // PLACEHOLDERS from the design: replace these three before going live.
-  address: ['123 IELTS Revolution Lane,', 'Education City, Country'],
+  address: ['123 IELTS Captain Lane,', 'Education City, Country'],
   phone: '+1 (123) 456-7890',
-  email: 'info@ieltsrevolution.com',
+  email: 'info@ieltscaptain.com',
   // Paste full https:// links. Until then the icon is shown without a link.
   social: { facebook: '', youtube: '', instagram: '' },
   // Paste your Trustpilot page link to show the badge on reviews.
