@@ -1,0 +1,101 @@
+// One small query layer for both databases. SQL in this project sticks to
+// syntax that MySQL and SQLite share, with `?` placeholders.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const schema = (id, suffix) => [
+  `CREATE TABLE IF NOT EXISTS users (
+    id ${id}, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL UNIQUE,
+    phone VARCHAR(30) NOT NULL DEFAULT '', password_hash VARCHAR(100) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'student',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS courses (
+    id ${id}, slug VARCHAR(190) NOT NULL UNIQUE, title VARCHAR(190) NOT NULL,
+    category VARCHAR(80) NOT NULL DEFAULT 'IELTS Full Course',
+    instructor VARCHAR(120) NOT NULL DEFAULT '', modules INT NOT NULL DEFAULT 0,
+    summary VARCHAR(500) NOT NULL DEFAULT '', description TEXT NOT NULL,
+    price INT NOT NULL, image VARCHAR(500) NOT NULL DEFAULT '',
+    rating DECIMAL(2,1) NOT NULL DEFAULT 0, reviews INT NOT NULL DEFAULT 0,
+    published INT NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS lessons (
+    id ${id}, course_id INT NOT NULL, title VARCHAR(190) NOT NULL,
+    position INT NOT NULL DEFAULT 1, video_url VARCHAR(500) NOT NULL DEFAULT '',
+    content TEXT NOT NULL, is_preview INT NOT NULL DEFAULT 0,
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS orders (
+    id ${id}, user_id INT NOT NULL, course_id INT NOT NULL, amount INT NOT NULL,
+    method VARCHAR(20) NOT NULL, sender_number VARCHAR(30) NOT NULL,
+    trx_id VARCHAR(60) NOT NULL UNIQUE, status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (course_id) REFERENCES courses(id))`,
+  `CREATE TABLE IF NOT EXISTS lesson_progress (
+    user_id INT NOT NULL, lesson_id INT NOT NULL, PRIMARY KEY (user_id, lesson_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS messages (
+    id ${id}, name VARCHAR(120) NOT NULL, email VARCHAR(190) NOT NULL,
+    phone VARCHAR(30) NOT NULL DEFAULT '', message TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS subscribers (
+    id ${id}, email VARCHAR(190) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS posts (
+    id ${id}, slug VARCHAR(190) NOT NULL UNIQUE, title VARCHAR(190) NOT NULL,
+    summary VARCHAR(500) NOT NULL DEFAULT '', body TEXT NOT NULL,
+    image VARCHAR(500) NOT NULL DEFAULT '', published INT NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS vocabulary (
+    id ${id}, word VARCHAR(100) NOT NULL, type VARCHAR(30) NOT NULL DEFAULT '',
+    topic VARCHAR(60) NOT NULL DEFAULT '', meaning VARCHAR(500) NOT NULL,
+    example VARCHAR(500) NOT NULL DEFAULT '')`,
+].map((s) => s + suffix);
+
+async function openMysql(env) {
+  const mysql = await import('mysql2/promise');
+  const pool = mysql.createPool({
+    host: env.MYSQL_HOST, port: Number(env.MYSQL_PORT || 3306),
+    user: env.MYSQL_USER, password: env.MYSQL_PASSWORD, database: env.MYSQL_DATABASE,
+    charset: 'utf8mb4', dateStrings: true, decimalNumbers: true,
+  });
+  // Store every timestamp in UTC, same as SQLite.
+  pool.pool.on('connection', (c) => c.query("SET time_zone = '+00:00'"));
+  const ddl = schema('INT AUTO_INCREMENT PRIMARY KEY', ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+  for (const s of ddl) await pool.query(s);
+  return {
+    all: async (sql, p = []) => (await pool.query(sql, p))[0],
+    run: async (sql, p = []) => {
+      const [r] = await pool.query(sql, p);
+      return { id: r.insertId, changes: r.affectedRows };
+    },
+    close: () => pool.end(),
+  };
+}
+
+async function openSqlite(file) {
+  const { DatabaseSync } = await import('node:sqlite');
+  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+  const raw = new DatabaseSync(file);
+  raw.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+  for (const s of schema('INTEGER PRIMARY KEY AUTOINCREMENT', '')) raw.exec(s);
+  return {
+    all: async (sql, p = []) => raw.prepare(sql).all(...p),
+    run: async (sql, p = []) => {
+      const r = raw.prepare(sql).run(...p);
+      return { id: Number(r.lastInsertRowid), changes: Number(r.changes) };
+    },
+    close: async () => raw.close(),
+  };
+}
+
+export async function openDb(env, file = env.SQLITE_FILE || path.join(import.meta.dirname, 'data', 'site.db')) {
+  const db = env.DB_CLIENT === 'mysql' ? await openMysql(env) : await openSqlite(file);
+  db.get = async (sql, p) => (await db.all(sql, p))[0];
+  return db;
+}
+
+export const isDuplicate = (e) =>
+  e.code === 'ER_DUP_ENTRY' || /UNIQUE constraint failed/.test(e.message);
+export const isInUse = (e) =>
+  ['ER_ROW_IS_REFERENCED_2', 'ER_NO_REFERENCED_ROW_2'].includes(e.code) || /FOREIGN KEY constraint failed/.test(e.message);

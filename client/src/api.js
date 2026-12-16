@@ -1,0 +1,37 @@
+import { useCallback, useEffect, useState } from 'react';
+
+export async function api(url, method = 'GET', body) {
+  let res;
+  try {
+    res = await fetch(`/api${url}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body && JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Could not reach the server. Check your internet connection.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong. Please try again.'), { status: res.status });
+  return data;
+}
+
+export function useApi(url) {
+  const [state, setState] = useState({ url: null, data: null, error: null });
+  const reload = useCallback(() => {
+    let live = true;
+    api(url).then(
+      (data) => live && setState({ url, data, error: null }),
+      (error) => live && setState({ url, data: null, error }),
+    );
+    return () => { live = false; };
+  }, [url]);
+  useEffect(() => reload(), [reload]);
+  // Never show the previous page's data while a new url is loading.
+  const current = state.url === url ? state : { data: null, error: null };
+  return { data: current.data, error: current.error, reload };
+}
+
+export const money = (n) => `${Number(n).toLocaleString('en-US')} BDT`;
+export const day = (s) => new Date(`${s.replace(' ', 'T')}Z`)
+  .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });

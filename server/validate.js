@@ -1,0 +1,60 @@
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+export const fail = (status, message) => { throw new HttpError(status, message); };
+
+export function text(body, key, { max = 190, min = 1, label = key } = {}) {
+  const v = typeof body[key] === 'string' ? body[key].trim() : '';
+  if (v.length < min) fail(400, min > 1 ? `${label} must be at least ${min} characters.` : `${label} is required.`);
+  if (v.length > max) fail(400, `${label} is too long.`);
+  return v;
+}
+
+export function email(body) {
+  const v = text(body, 'email', { label: 'Email' }).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) fail(400, 'Please enter a valid email address.');
+  return v;
+}
+
+export function phone(body, key, label) {
+  const v = text(body, key, { label, max: 30 });
+  if (!/^\+?[\d\s-]{8,20}$/.test(v)) fail(400, `${label} is not a valid phone number.`);
+  return v;
+}
+
+// Tables the admin can edit: [column, type, max length]. "required" means it cannot be empty.
+export const EDITABLE = {
+  courses: [['slug', 'slug'], ['title', 'required', 190], ['category', 'text', 80], ['instructor', 'text', 120],
+    ['modules', 'int'], ['summary', 'text', 500], ['description', 'text', 20000], ['price', 'int'],
+    ['image', 'url', 500], ['rating', 'rating'], ['reviews', 'int'], ['published', 'bool']],
+  lessons: [['course_id', 'int'], ['title', 'required', 190], ['position', 'int'], ['video_url', 'url', 500],
+    ['content', 'text', 20000], ['is_preview', 'bool']],
+  posts: [['slug', 'slug'], ['title', 'required', 190], ['summary', 'text', 500], ['body', 'text', 20000],
+    ['image', 'url', 500], ['published', 'bool']],
+  vocabulary: [['word', 'required', 100], ['type', 'text', 30], ['topic', 'text', 60],
+    ['meaning', 'required', 500], ['example', 'text', 500]],
+};
+
+export function readRow(table, body) {
+  return EDITABLE[table].map(([col, type, max]) => {
+    const v = body[col];
+    if (type === 'bool') return v ? 1 : 0;
+    if (type === 'int' || type === 'rating') {
+      const n = Number(v || 0);
+      const ok = type === 'int' ? Number.isInteger(n) && n >= 0 && n <= 1e8 : n >= 0 && n <= 5;
+      return ok ? n : fail(400, `${col} is not a valid number.`);
+    }
+    if (type === 'slug') {
+      const s = String(v || body.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      return s.slice(0, 180) || fail(400, 'Please enter a slug using English letters or numbers.');
+    }
+    const s = String(v ?? '').trim();
+    if (type === 'required' && !s) fail(400, `${col} is required.`);
+    if (type === 'url' && s && !/^(https:\/\/|\/(?!\/))/.test(s)) fail(400, `${col} must start with https:// or /`);
+    if (s.length > max) fail(400, `${col} is too long.`);
+    return s;
+  });
+}
