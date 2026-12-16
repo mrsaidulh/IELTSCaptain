@@ -58,6 +58,9 @@ async function openMysql(env) {
     host: env.MYSQL_HOST, port: Number(env.MYSQL_PORT || 3306),
     user: env.MYSQL_USER, password: env.MYSQL_PASSWORD, database: env.MYSQL_DATABASE,
     charset: 'utf8mb4', dateStrings: true, decimalNumbers: true,
+    // MySQL 8 logins need the server's key. That is safe to ask for on the same
+    // machine; a remote database must use an encrypted connection instead.
+    allowPublicKeyRetrieval: ['localhost', '127.0.0.1', '::1'].includes(env.MYSQL_HOST),
   });
   // Store every timestamp in UTC, same as SQLite.
   pool.pool.on('connection', (c) => c.query("SET time_zone = '+00:00'"));
