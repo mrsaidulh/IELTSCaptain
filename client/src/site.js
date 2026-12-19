@@ -2,9 +2,9 @@
 export const site = {
   name: 'IELTS Captain',
   logo: '/images/logo.png',
-  // PLACEHOLDERS from the design: replace these three before going live.
-  address: ['123 IELTS Captain Lane,', 'Education City, Country'],
-  phone: '+1 (123) 456-7890',
+  // Shown in the footer and on the Contact page.
+  address: ['Mymensingh Sadar,', 'Bangladesh'],
+  phone: '+880 1886-327284',
   email: 'info@ieltscaptain.com',
   // Paste full https:// links. Until then the icon is shown without a link.
   social: { facebook: '', youtube: '', instagram: '' },
