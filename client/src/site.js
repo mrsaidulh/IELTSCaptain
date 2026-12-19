@@ -8,6 +8,8 @@ export const site = {
   email: 'info@ieltscaptain.com',
   // Paste full https:// links. Until then the icon is shown without a link.
   social: { facebook: '', youtube: '', instagram: '' },
+  // The CRM behind the contact and webinar forms. "npm run dev" uses the CRM on this computer.
+  crmUrl: import.meta.env.DEV ? 'http://localhost:3000' : 'https://crm.ieltscaptain.com',
   // Paste your Trustpilot page link to show the badge on reviews.
   trustpilotUrl: '',
 };

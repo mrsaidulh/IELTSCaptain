@@ -1,3 +1,4 @@
+import http from 'node:http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../db.js';
@@ -95,4 +96,37 @@ test('bad logins and bad forms are rejected', async () => {
   assert.equal((await c('POST', '/register', { name: 'X', email: 'bad', phone: '01711111111', password: 'password123' })).status, 400);
   assert.equal((await c('POST', '/contact', { name: 'X', email: 'x@example.com' })).status, 400);
   assert.equal((await c('POST', '/contact')).status, 400);
+});
+
+test('webinars come from the CRM, and the last list is kept when it is down', async (t) => {
+  const HOUR = 3600_000;
+  let asked = 0;
+  let up = true;
+  const crm = http.createServer((req, res) => {
+    asked++;
+    res.writeHead(up && req.method === 'POST' && req.url === '/api/webinar/list' ? 200 : 500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ webinars: [
+      { id: 'over', title: 'Over', module: 'Writing', startsAt: Date.now() - 3 * HOUR, durationMin: 60 },
+      { id: 'next', title: 'Next', module: 'Reading', startsAt: Date.now() + HOUR, durationMin: 60 },
+    ] }));
+  }).listen(0);
+  await new Promise((r) => crm.once('listening', r));
+  const CRM_URL = `http://localhost:${crm.address().port}`;
+  const site = createApp(db, { ...env, CRM_URL: `${CRM_URL}/` }).listen(0);
+  await new Promise((r) => site.once('listening', r));
+  t.after(() => { site.close(); crm.close(); });
+  const get = () => fetch(`http://localhost:${site.address().port}/api/webinars`);
+
+  up = false;
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  assert.equal((await get()).status, 503);
+  up = true;
+  t.mock.timers.tick(11_000);
+  const both = await Promise.all([get(), get()]);
+  for (const r of both) assert.deepEqual((await r.json()).webinars.map((w) => w.id), ['next']);
+  assert.equal(asked, 2, 'visitors share one request');
+  assert.ok(both[0].headers.get('content-security-policy').includes(CRM_URL), 'its form may be shown');
+  up = false;
+  t.mock.timers.tick(61_000);
+  assert.equal((await (await get()).json()).webinars.length, 1);
 });

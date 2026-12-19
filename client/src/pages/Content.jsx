@@ -1,27 +1,32 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, day, useApi } from '../api.js';
+import { LeadForm } from '../LeadForm.jsx';
 import { ContactList, Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
 
-export function Contact() {
+function MessageForm() {
   const f = useForm((v) => api('/contact', 'POST', v));
   return (
-    <>
-      <PageTitle sub="Ask a question or book your free consultation.">Contact Us</PageTitle>
-      <div className="wrap contact-page">
-        <div><h2>Talk to us</h2><ContactList /></div>
-        <form className="panel" onSubmit={f.onSubmit}>
-          <Field label="Full name" name="name" required maxLength="120" autoComplete="name" />
-          <Field label="Email" name="email" type="email" required autoComplete="email" />
-          <Field label="Phone number (optional)" name="phone" type="tel" autoComplete="tel" />
-          <Field label="Message" name="message" area required maxLength="3000" />
-          <Result form={f} ok="Thank you! We have your message and will reply soon." />
-          <button className="btn red" disabled={f.busy}>Send message</button>
-        </form>
-      </div>
-    </>
+    <form className="panel" onSubmit={f.onSubmit}>
+      <Field label="Full name" name="name" required maxLength="120" autoComplete="name" />
+      <Field label="Email" name="email" type="email" required autoComplete="email" />
+      <Field label="Phone number (optional)" name="phone" type="tel" autoComplete="tel" />
+      <Field label="Message" name="message" area required maxLength="3000" />
+      <Result form={f} ok="Thank you! We have your message and will reply soon." />
+      <button className="btn red" disabled={f.busy}>Send message</button>
+    </form>
   );
 }
+
+export const Contact = () => (
+  <>
+    <PageTitle sub="Book your free consultation with our expert.">Contact Us</PageTitle>
+    <div className="wrap contact-page">
+      <div><h2>Talk to us</h2><ContactList /></div>
+      <LeadForm backup={<MessageForm />} />
+    </div>
+  </>
+);
 
 export function Vocabulary() {
   const { data, error } = useApi('/vocabulary');

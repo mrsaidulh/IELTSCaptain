@@ -18,13 +18,14 @@ export function createApp(db, env) {
   }
   const prod = env.NODE_ENV === 'production';
   const methods = { bkash: env.BKASH_NUMBER, nagad: env.NAGAD_NUMBER };
+  const crm = (env.CRM_URL || 'https://crm.ieltscaptain.com').replace(/\/+$/, '');
   const app = express();
   app.set('trust proxy', Number(env.TRUST_PROXY || 0));
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
         'img-src': ["'self'", 'data:', 'https:'],
-        'frame-src': ['https://www.youtube-nocookie.com', 'https://player.vimeo.com'],
+        'frame-src': ['https://www.youtube-nocookie.com', 'https://player.vimeo.com', crm],
         // Only force https in production, so local testing over http works.
         'upgrade-insecure-requests': prod ? [] : null,
       },
@@ -66,6 +67,31 @@ export function createApp(db, env) {
 
   const hasCourse = async (user, courseId) => !!user && (user.role === 'admin' || !!(await db.get(
     "SELECT id FROM orders WHERE user_id = ? AND course_id = ? AND status = 'approved'", [user.id, courseId])));
+
+  // ---- Free webinars, planned in the CRM ----
+  let webinars = { until: 0, list: null };
+  const loadWebinars = async () => {
+    const r = await fetch(`${crm}/api/webinar/list`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) throw new Error(`the CRM answered ${r.status}`);
+    return (await r.json()).webinars;
+  };
+  app.get('/api/webinars', async (req, res) => {
+    const now = Date.now();
+    if (now >= webinars.until) {
+      const last = webinars.list;
+      // Ask at most once a minute, for all visitors together. If the CRM is down, keep the last list.
+      webinars = { until: now + 60_000, list: loadWebinars().catch((e) => {
+        console.error('Could not load webinars:', e.message);
+        webinars.until = Date.now() + 10_000;
+        return last;
+      }) };
+    }
+    const list = await webinars.list;
+    if (!list) fail(503, 'The webinar dates are not available right now.');
+    res.json({ webinars: list.filter((w) => w.startsAt + w.durationMin * 60_000 > now) });
+  });
 
   // ---- Accounts ----
   app.get('/api/me', (req, res) => res.json({ user: req.user ? publicUser(req.user) : null }));

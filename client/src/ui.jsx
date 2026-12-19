@@ -8,14 +8,21 @@ import { useUser } from './user.js';
 import { api, money } from './api.js';
 import { site } from './site.js';
 
-const NAV = [['/', 'Home'], ['/courses', 'Course'], ['/vocabulary', 'Vocabulary'],
+const NAV = [['/', 'Home'], ['/courses', 'Course'], ['/webinar', 'Free Webinar'], ['/vocabulary', 'Vocabulary'],
   ['/contact', 'Contact Us'], ['/gallery', 'Gallery'], ['/blogs', 'Blogs']];
 
-export function Header() {
+export function Header({ slim }) {
   const { user } = useUser();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [pathname]);
+  if (slim) {
+    return (
+      <header className="header slim">
+        <div className="wrap header-row"><Link to="/"><img src={site.logo} alt={site.name} className="logo" width="202" height="58" /></Link></div>
+      </header>
+    );
+  }
   const account = !user ? '/login' : user.role === 'admin' ? '/admin' : '/dashboard';
   return (
     <header className="header">
@@ -98,6 +105,15 @@ export function Footer() {
     </footer>
   );
 }
+
+export const SlimFooter = () => (
+  <footer className="slim-footer">
+    <div className="wrap">
+      <span>© {new Date().getFullYear()} {site.name}</span>
+      <Link to="/">Home</Link><Link to="/courses">Courses</Link><Link to="/contact">Contact Us</Link>
+    </div>
+  </footer>
+);
 
 export const ContactList = () => (
   <ul className="contact-list">

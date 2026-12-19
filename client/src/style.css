@@ -223,6 +223,7 @@ progress { width: 100%; height: 8px; accent-color: var(--red); }
 .badge.rejected { background: #fdecee; color: #a30d23; }
 
 .contact-page { display: grid; grid-template-columns: 1fr minmax(0, 640px); gap: 60px; padding-block: 60px 80px; }
+.lead-form { display: block; width: 100%; border: 0; scroll-margin-top: 20px; }
 .contact-page h2 { margin-bottom: 20px; }
 .filters { display: grid; grid-template-columns: minmax(0, 420px) 220px; gap: 20px; margin-bottom: 20px; }
 .words { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 50px; }
@@ -268,6 +269,8 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
   .nav { gap: 34px; }
 }
 @media (max-width: 1150px) {
+  .nav { gap: 20px; }
+  .nav a { white-space: nowrap; }
   .course-card { grid-template-columns: minmax(0, 1fr); }
   .course-body { padding-top: 0; }
   .course-body p { margin-bottom: 14px; }
@@ -290,6 +293,7 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
   .stats ul { grid-template-columns: repeat(2, 1fr); gap: 16px; padding-top: 16px; }
   .stats li { margin-top: 0; }
   .contact-page, .admin { grid-template-columns: 1fr; }
+  .contact-page > :last-child { order: -1; } /* the form comes first */
   .tabs { display: flex; overflow-x: auto; }
   .tabs button { flex: none; }
 }
@@ -312,5 +316,106 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
   .footer { padding-top: 56px; }
   .footer-grid { grid-template-columns: 1fr; gap: 34px; }
   .filters { grid-template-columns: 1fr; gap: 0; }
+}
+/* Free webinar */
+.w-strip { background: var(--red); color: #fff; }
+.w-strip .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 32px; padding-block: 12px; }
+.w-strip p { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 17px; }
+.w-strip b { font-weight: 600; }
+.w-strip .btn { min-height: 44px; padding: 6px 26px; }
+
+.header.slim { position: static; }
+.header.slim .header-row { min-height: 76px; }
+.header.slim .wrap, .slim-footer .wrap { width: min(1180px, 100% - 40px); }
+.slim-footer { border-top: 1px solid var(--line); }
+.slim-footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; padding-block: 16px; }
+.slim-footer span { margin-right: auto; }
+.slim-footer a { padding: 10px 0; }
+
+.webinar { font-size: 17px; }
+.webinar h2 { font-size: clamp(26px, 2.6vw, 38px); line-height: 1.25; }
+.webinar h2 + .dashes { margin: 14px 0 0; }
+.webinar .wrap { width: min(1180px, 100% - 40px); }
+/* The photo fills the left half, and its navy jumper fades into the page's navy */
+.w-hero { background: linear-gradient(90deg, var(--navy) 54%, var(--lavender) 54%); color: #fff; overflow: hidden; isolation: isolate; }
+.w-photo, .w-hero::after { position: absolute; inset: 0 auto 0 0; z-index: -1; width: 54%; height: 100%; }
+.w-photo { object-fit: cover; object-position: 50% 45%; }
+.w-hero::after { content: ''; background: linear-gradient(transparent 44%, rgb(35 8 89 / 0.8) 66%, var(--navy) 94%); }
+.w-hero .wrap { display: grid; grid-template: 'title form' minmax(clamp(760px, 49vw, 940px), auto) / minmax(0, 1fr) minmax(0, min(440px, 38vw)); gap: 72px; }
+.w-title { grid-area: title; align-self: end; max-width: 540px; padding-bottom: 48px; }
+.w-title h1 { font-size: clamp(32px, 3.4vw, 48px); font-weight: 700; line-height: 1.12; color: #fff; }
+.w-title .dashes { margin: 16px 0 12px; }
+.w-title .dashes i { background: #fff; }
+.w-date { display: flex; align-items: center; gap: 18px; margin-top: 18px; }
+.w-date p { font-size: 19px; }
+.w-date p b { display: block; font-size: 24px; font-weight: 600; line-height: 1.3; }
+.w-date small { font-size: 15px; }
+.leaf { flex: none; width: 76px; border-radius: 10px; overflow: hidden; background: #fff; color: var(--navy); text-align: center; }
+.leaf span { display: block; background: var(--red); color: #fff; font-size: 15px; font-weight: 500; line-height: 26px; }
+.leaf b { display: block; font-size: 34px; font-weight: 700; line-height: 50px; }
+.w-form { grid-area: form; align-self: center; padding-block: 40px; scroll-margin-top: 16px; color: var(--muted); }
+.w-form .state { min-height: 630px; }
+.w-form .panel p { margin-bottom: 18px; }
+
+.w-learn { padding: 84px 0; }
+.w-learn .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); gap: 72px; align-items: center; }
+.w-learn ul { margin-top: 20px; }
+.w-learn li { display: flex; align-items: baseline; gap: 16px; padding: 17px 0; border-bottom: 1px solid var(--line); font-size: 20px; line-height: 1.4; color: var(--ink); }
+.w-learn li:last-child { border: 0; }
+.w-learn li svg { flex: none; width: 16px; color: var(--red); }
+.quiz { padding: 34px; border-radius: 18px; background: var(--lavender); color: var(--ink); }
+.quiz h2 { font-size: 24px; color: var(--navy); }
+.quiz blockquote { margin: 16px 0; padding: 18px 20px; border-radius: 10px; background: #fff; line-height: 1.5; }
+.quiz p { font-weight: 500; }
+.quiz [role='group'] { display: grid; gap: 10px; margin-top: 16px; }
+.quiz button { min-height: 48px; padding: 10px 18px; border: 1px solid #a79fc0; border-radius: 10px; background: #fff; text-align: left; line-height: 1.4; }
+.quiz button:hover { border-color: var(--navy); }
+.quiz .right { border-color: #14603a; background: #e8f6ee; color: #14603a; }
+.quiz .wrong { border-color: #a30d23; background: #fdecee; color: #a30d23; }
+.quiz .why { margin-top: 16px; font-weight: 400; }
+.quiz .why b { font-weight: 600; }
+
+.w-how { padding: 76px 0; background: var(--navy); color: #fff; }
+.w-how h2, .w-how h3 { color: #fff; }
+.w-how .dashes i { background: #fff; }
+.w-how ol { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 44px; counter-reset: step; }
+.w-how li { position: relative; padding: 0 36px 0 0; counter-increment: step; }
+.w-how li::before { content: counter(step); display: grid; place-items: center; position: relative; z-index: 1; width: 48px; height: 48px; margin-bottom: 18px; border-radius: 50%; background: var(--red); font-size: 20px; font-weight: 600; }
+.w-how li:not(:last-child)::after { content: ''; position: absolute; top: 23px; left: 48px; right: 0; border-top: 2px dashed rgb(255 255 255 / 0.4); }
+.w-how h3 { margin-bottom: 6px; font-size: 21px; font-weight: 600; }
+
+.w-faq { padding: 84px 0; }
+.w-faq .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 700px); gap: 40px 72px; }
+.w-faq details { border-bottom: 1px solid var(--line); }
+.w-faq summary { padding: 18px 0; font-size: 19px; font-weight: 500; color: var(--ink); cursor: pointer; }
+.w-faq details p { max-width: 62ch; padding-bottom: 20px; }
+
+.w-last { padding: 48px 0; background: var(--red); }
+.w-last .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; }
+.w-last h2 { color: #fff; }
+.w-bar { display: none; }
+@media (max-width: 960px) {
+  .w-hero { padding-bottom: 40px; background: linear-gradient(var(--navy) 60%, var(--lavender) 60%); }
+  .w-photo, .w-hero::after { width: 100%; height: min(112vw, 800px); }
+  .w-photo { object-position: 50% 20%; }
+  .w-hero::after { background: linear-gradient(transparent 54%, rgb(35 8 89 / 0.8) 72%, var(--navy) 98%); }
+  .w-hero .wrap { grid-template: 'title' auto 'form' auto / minmax(0, 1fr); gap: 28px; }
+  .w-title { max-width: none; padding: min(70vw, 540px) 0 0; }
+  .w-form { padding: 0; }
+  .w-learn, .w-faq, .w-how { padding: 56px 0; }
+  .w-learn .wrap, .w-faq .wrap { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  /* The button stays in reach on phones once the form has scrolled away */
+  .w-bar { display: block; position: fixed; inset: auto 0 0; z-index: 10; padding: 10px 20px max(10px, env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -4px 16px rgb(0 0 0 / 0.14); }
+  .slim-footer { padding-bottom: 76px; }
+}
+@media (max-width: 700px) {
+  .quiz { padding: 24px 20px; }
+  .w-learn li { font-size: 18px; }
+  .w-how ol { grid-template-columns: 1fr; gap: 0; margin-top: 32px; }
+  .w-how li { min-height: 104px; padding: 0 0 24px 68px; }
+  .w-how li::before { position: absolute; top: 0; left: 0; }
+  .w-how li:not(:last-child)::after { top: 48px; bottom: 0; left: 23px; right: auto; border: 0; border-left: 2px dashed rgb(255 255 255 / 0.4); }
+  .w-strip .wrap { justify-content: space-between; }
+  .w-strip p { flex: 1 1 180px; flex-direction: column; font-size: 16px; line-height: 1.4; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }

@@ -9,8 +9,10 @@ import '@fontsource/rubik/latin-800.css';
 import './style.css';
 import { api } from './api.js';
 import { UserContext, useUser } from './user.js';
-import { Footer, Header, Loading } from './ui.jsx';
+import { Footer, Header, Loading, SlimFooter } from './ui.jsx';
+import { rememberAd } from './LeadForm.jsx';
 import Home from './pages/Home.jsx';
+import Webinar from './pages/Webinar.jsx';
 import Auth from './pages/Auth.jsx';
 import { Checkout, Course, Courses, Dashboard } from './pages/Learning.jsx';
 import { Blogs, Contact, Gallery, NotFound, Post, Vocabulary } from './pages/Content.jsx';
@@ -36,19 +38,22 @@ function ScrollManager() {
 }
 
 function App() {
+  // The webinar page is where ads lead: only the logo, so nothing distracts from registering.
+  const slim = /^\/webinar\/?$/.test(useLocation().pathname);
   const [user, setUser] = useState(undefined);
   useEffect(() => { api('/me').then((r) => setUser(r.user), () => setUser(null)); }, []);
 
   return (
     <UserContext value={{ user, setUser }}>
       <ScrollManager />
-      <Header />
+      <Header slim={slim} />
       <main>
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/courses" element={<Courses />} />
             <Route path="/courses/:slug" element={<Course />} />
+            <Route path="/webinar" element={<Webinar />} />
             <Route path="/vocabulary" element={<Vocabulary />} />
             <Route path="/contact" element={<Contact />} />
             <Route path="/gallery" element={<Gallery />} />
@@ -67,11 +72,12 @@ function App() {
           </Routes>
         </Suspense>
       </main>
-      <Footer />
+      {slim ? <SlimFooter /> : <Footer />}
     </UserContext>
   );
 }
 
+rememberAd();
 createRoot(document.getElementById('root')).render(
   <StrictMode><BrowserRouter><App /></BrowserRouter></StrictMode>,
 );

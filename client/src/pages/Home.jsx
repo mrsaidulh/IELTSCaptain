@@ -6,6 +6,7 @@ import {
 import { MdVideoSettings } from 'react-icons/md';
 import { useApi } from '../api.js';
 import { site, stats, testimonials } from '../site.js';
+import { WebinarStrip } from './Webinar.jsx';
 import { CourseCard, Dashes, Loading, Plane, Problem } from '../ui.jsx';
 
 const STAT_ICONS = [FaGraduationCap, FaUsers, FaBookOpen, FaTrophy, FaStar];
@@ -64,6 +65,7 @@ export default function Home() {
   const { data: courses, error } = useApi('/courses');
   return (
     <>
+      <WebinarStrip />
       <section className="hero">
         <div className="wrap">
           <h1>Master the IELTS Test with Confidence</h1>
