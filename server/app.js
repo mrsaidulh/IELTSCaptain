@@ -287,6 +287,10 @@ export function createApp(db, env) {
   // ---- Built website (production) ----
   const dist = path.join(import.meta.dirname, '..', 'dist');
   if (fs.existsSync(dist)) {
+    // The names of these files change with their content, so browsers and Cloudflare may keep them.
+    app.use('/assets', express.static(path.join(dist, 'assets'), { immutable: true, maxAge: '1y' }), (req, res) => {
+      res.status(404).set('Cache-Control', 'no-store').end();
+    });
     app.use(express.static(dist));
     app.use((req, res, next) => (req.method === 'GET' ? res.sendFile(path.join(dist, 'index.html')) : next()));
   }

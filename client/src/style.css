@@ -354,7 +354,7 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
 .leaf span { display: block; background: var(--red); color: #fff; font-size: 15px; font-weight: 500; line-height: 26px; }
 .leaf b { display: block; font-size: 34px; font-weight: 700; line-height: 50px; }
 .w-form { grid-area: form; align-self: center; padding-block: 40px; scroll-margin-top: 16px; color: var(--muted); }
-.w-form .state { min-height: 630px; }
+.w-form .state { display: grid; place-content: center; min-height: 630px; border-radius: 16px; background: #fff; }
 .w-form .panel p { margin-bottom: 18px; }
 
 .w-learn { padding: 84px 0; }
