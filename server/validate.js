@@ -25,6 +25,13 @@ export function phone(body, key, label) {
   return v;
 }
 
+export function newPassword(body) {
+  const v = typeof body.password === 'string' ? body.password : '';
+  if (v.length < 8) fail(400, 'Password must be at least 8 characters.');
+  if (Buffer.byteLength(v) > 72) fail(400, 'Password is too long.');
+  return v;
+}
+
 // Tables the admin can edit: [column, type, max length]. "required" means it cannot be empty.
 export const EDITABLE = {
   courses: [['slug', 'slug'], ['title', 'required', 190], ['category', 'text', 80], ['instructor', 'text', 120],
@@ -32,6 +39,8 @@ export const EDITABLE = {
     ['image', 'url', 500], ['rating', 'rating'], ['reviews', 'int'], ['published', 'bool']],
   lessons: [['course_id', 'int'], ['title', 'required', 190], ['position', 'int'], ['video_url', 'url', 500],
     ['content', 'text', 20000], ['is_preview', 'bool']],
+  offers: [['slug', 'slug'], ['title', 'required', 190], ['course_id', 'int'], ['price', 'price'], ['ends_at', 'time'],
+    ['note', 'text', 500], ['published', 'bool']],
   posts: [['slug', 'slug'], ['title', 'required', 190], ['summary', 'text', 500], ['body', 'text', 20000],
     ['image', 'url', 500], ['published', 'bool']],
   vocabulary: [['word', 'required', 100], ['type', 'text', 30], ['topic', 'text', 60],
@@ -46,6 +55,11 @@ export function readRow(table, body) {
       const n = Number(v || 0);
       const ok = type === 'int' ? Number.isInteger(n) && n >= 0 && n <= 1e8 : n >= 0 && n <= 5;
       return ok ? n : fail(400, `${col} is not a valid number.`);
+    }
+    if (type === 'price') return Number.isInteger(Number(v)) && v >= 1 && v <= 1e8 ? Number(v) : fail(400, 'Please enter the price in BDT.');
+    if (type === 'time') {
+      const t = /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? Date.parse(`${v.slice(0, 16)}:00+06:00`) : NaN; // typed in Bangladesh time
+      return t || fail(400, 'Please choose the date and time.');
     }
     if (type === 'slug') {
       const s = String(v || body.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

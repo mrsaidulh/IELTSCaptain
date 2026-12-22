@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  FaBars, FaFacebookF, FaInstagram, FaLocationDot, FaPhone, FaEnvelopeOpenText, FaPlane, FaStar, FaUser, FaXmark, FaYoutube,
+  FaBars, FaFacebookF, FaInstagram, FaLocationDot, FaPhone, FaEnvelopeOpenText, FaPlane, FaStar, FaUser, FaWhatsapp, FaXmark, FaYoutube,
 } from 'react-icons/fa6';
 import { FiBook } from 'react-icons/fi';
 import { useUser } from './user.js';
@@ -114,6 +114,20 @@ export const SlimFooter = () => (
     </div>
   </footer>
 );
+
+/** Opens WhatsApp with a first message that says which page the student was on. */
+export function WhatsApp() {
+  const { pathname } = useLocation();
+  if (!site.whatsapp || pathname.startsWith('/admin')) return null;
+  const about = /^\/webinar/.test(pathname) ? 'the free webinar' : /^\/offer/.test(pathname) ? 'the webinar offer'
+    : /^\/(courses|checkout)/.test(pathname) ? 'your IELTS course' : 'IELTS Captain';
+  return (
+    <a className="wa" target="_blank" rel="noreferrer" aria-label="Ask on WhatsApp"
+      href={`https://wa.me/${site.whatsapp}?text=${encodeURIComponent(`Hello, I have a question about ${about}.`)}`}>
+      <FaWhatsapp aria-hidden="true" /><span>Ask on WhatsApp</span>
+    </a>
+  );
+}
 
 export const ContactList = () => (
   <ul className="contact-list">

@@ -6,6 +6,8 @@ export const site = {
   address: ['Mymensingh Sadar,', 'Bangladesh'],
   phone: '+880 1886-327284',
   email: 'info@ieltscaptain.com',
+  // Digits only, with 880. The green chat button opens this number. Empty hides the button.
+  whatsapp: '8801886327284',
   // Paste full https:// links. Until then the icon is shown without a link.
   social: { facebook: '', youtube: '', instagram: '' },
   // The CRM behind the contact and webinar forms. "npm run dev" uses the CRM on this computer.

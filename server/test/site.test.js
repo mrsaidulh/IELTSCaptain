@@ -143,6 +143,96 @@ test('accounts and payments reach the CRM, even if it was down', async (t) => {
   await until(async () => (await boss('GET', '/admin/crm')).data.waiting === 0);
 });
 
+test('a webinar offer gives its price until it ends, and only for its course', async (t) => {
+  const admin = client();
+  await admin('POST', '/login', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+  const [course, other] = (await admin('GET', '/courses')).data;
+  const bd = (ms) => new Date(ms + 6 * 3600_000).toISOString().slice(0, 16);
+  const HOUR = 3600_000;
+  const body = { title: 'Webinar price', course_id: course.id, price: 5000, ends_at: bd(Date.now() + 2 * HOUR), published: true };
+  assert.equal((await admin('POST', '/admin/offers', { ...body, price: 0 })).status, 400);
+  assert.equal((await admin('POST', '/admin/offers', { ...body, ends_at: '' })).status, 400);
+  assert.equal((await admin('POST', '/admin/offers', { ...body, course_id: 9999 })).status, 400);
+  assert.equal((await client()('POST', '/admin/offers', body)).status, 401);
+  assert.equal((await admin('POST', '/admin/offers', body)).status, 201);
+  const [offer] = (await client()('GET', '/offers')).data;
+  assert.deepEqual([offer.slug, offer.price, offer.course.price], ['webinar-price', 5000, course.price]);
+  assert.ok(Math.abs(offer.ends_at - Date.now() - 2 * HOUR) < 61_000, 'the time is Bangladesh time');
+
+  let n = 0;
+  const buy = async (course_id, slug) => {
+    const c = client();
+    n += 1;
+    await c('POST', '/register', { name: 'Offer', email: `offer${n}@example.com`, phone: '01755000001', password: 'password123' });
+    const r = await c('POST', '/orders', { course_id, method: 'bkash', sender_number: '01755000001', trx_id: `OFFER000${n}`, offer: slug, amount: 1, price: 1 });
+    return r.status === 201 ? (await admin('GET', '/admin/orders')).data.find((o) => o.id === r.data.id) : r;
+  };
+  const sold = await buy(course.id, 'webinar-price');
+  assert.deepEqual([sold.amount, sold.offer], [5000, 'webinar-price']);
+  assert.equal((await buy(course.id)).amount, course.price);
+  if (other) assert.equal((await buy(other.id, 'webinar-price')).status, 409);
+  assert.equal((await buy(course.id, 'made-up')).status, 409);
+
+  const real = Date.now;
+  t.after(() => { Date.now = real; });
+  Date.now = () => real() + 2 * HOUR + 10 * 60_000;
+  assert.equal((await client()('GET', '/offers')).data.length, 0);
+  assert.equal((await buy(course.id, 'webinar-price')).amount, 5000, 'they were already paying when it ended');
+  Date.now = () => real() + 3 * HOUR;
+  assert.equal((await buy(course.id, 'webinar-price')).status, 409);
+});
+
+test('a forgotten password is changed with an SMS code', async (t) => {
+  const sent = [];
+  const crm = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; }).on('end', () => { if (req.url === '/api/website/reset-sms') sent.push(JSON.parse(body)); res.end('{}'); });
+  }).listen(0);
+  await new Promise((r) => crm.once('listening', r));
+  const site = createApp(db, { ...env, CRM_SYNC_KEY: 'k'.repeat(40), CRM_SYNC_URL: `http://localhost:${crm.address().port}` }).listen(0);
+  await new Promise((r) => site.once('listening', r));
+  const real = Date.now;
+  t.after(() => { Date.now = real; site.close(); crm.close(); });
+  const call = async (method, url, body, cookie = '') => {
+    const r = await fetch(`http://localhost:${site.address().port}/api${url}`, { method, headers: { 'Content-Type': 'application/json', cookie }, body: body && JSON.stringify(body) });
+    return { status: r.status, data: await r.json(), cookie: r.headers.get('set-cookie')?.split(';')[0] };
+  };
+  const pause = () => new Promise((r) => setTimeout(r, 150));
+  const mail = 'forgot@example.com';
+  const old = (await call('POST', '/register', { name: 'Forgot', email: mail, phone: '01766000001', password: 'password123' })).cookie;
+
+  const unknown = await call('POST', '/forgot', { email: 'nobody@example.com' });
+  const known = await call('POST', '/forgot', { email: mail });
+  assert.deepEqual([known.status, known.data], [unknown.status, unknown.data], 'the answer does not show who has an account');
+  await call('POST', '/forgot', { email: env.ADMIN_EMAIL });
+  await call('POST', '/forgot', { email: mail });
+  await pause();
+  assert.equal(sent.length, 1, 'one SMS a minute, and none for the admin');
+  assert.equal(sent[0].phone, '01766000001');
+
+  const reset = (code, password = 'new-password') => call('POST', '/reset', { email: mail, code, password });
+  const bad = sent[0].code === '000000' ? '000001' : '000000';
+  assert.equal((await reset(sent[0].code, 'short')).status, 400);
+  for (let i = 0; i < 5; i++) assert.equal((await reset(bad)).status, 400);
+  assert.equal((await reset(sent[0].code)).status, 400, 'too many guesses');
+
+  Date.now = () => real() + 2 * 60_000;
+  await call('POST', '/forgot', { email: mail });
+  await pause();
+  assert.equal(sent.length, 2);
+  Date.now = () => real() + 13 * 60_000;
+  assert.equal((await reset(sent[1].code)).status, 400, 'too old');
+  await call('POST', '/forgot', { email: mail });
+  await pause();
+  const done = await reset(sent[2].code);
+  assert.equal(done.status, 200);
+  assert.equal((await reset(sent[2].code)).status, 400, 'a code works once');
+  assert.equal((await call('GET', '/me', undefined, old)).data.user, null, 'older logins end');
+  assert.equal((await call('GET', '/me', undefined, done.cookie)).data.user.email, mail);
+  assert.equal((await call('POST', '/login', { email: mail, password: 'password123' })).status, 401);
+  assert.equal((await call('POST', '/login', { email: mail, password: 'new-password' })).status, 200);
+});
+
 test('webinars come from the CRM, and the last list is kept when it is down', async (t) => {
   const HOUR = 3600_000;
   let asked = 0;

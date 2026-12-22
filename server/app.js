@@ -7,8 +7,9 @@ import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { createCrmSync } from './crmSync.js';
+import { createPasswordReset } from './passwordReset.js';
 import { isDuplicate, isInUse } from './db.js';
-import { EDITABLE, HttpError, email, fail, phone, readRow, text } from './validate.js';
+import { EDITABLE, HttpError, email, fail, newPassword, phone, readRow, text } from './validate.js';
 
 const WEEK = 7 * 24 * 60 * 60;
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
@@ -21,6 +22,7 @@ export function createApp(db, env) {
   const methods = { bkash: env.BKASH_NUMBER, nagad: env.NAGAD_NUMBER };
   const crm = (env.CRM_URL || 'https://crm.ieltscaptain.com').replace(/\/+$/, '');
   const crmSync = createCrmSync(db, env, crm);
+  const passwordReset = createPasswordReset(db, env, crmSync.sendResetCode);
   const app = express();
   app.set('trust proxy', Number(env.TRUST_PROXY || 0));
   app.use(helmet({
@@ -57,9 +59,10 @@ export function createApp(db, env) {
     res.set('Cache-Control', 'no-store');
     req.body ??= {};
     if (req.cookies.session) {
-      let id;
-      try { id = jwt.verify(req.cookies.session, env.JWT_SECRET, { algorithms: ['HS256'] }).sub; } catch { /* expired */ }
-      if (id) req.user = await db.get('SELECT * FROM users WHERE id = ?', [Number(id)]);
+      let token;
+      try { token = jwt.verify(req.cookies.session, env.JWT_SECRET, { algorithms: ['HS256'] }); } catch { /* expired */ }
+      const user = token && await db.get('SELECT * FROM users WHERE id = ?', [Number(token.sub)]);
+      if (user && token.iat >= user.password_changed_at) req.user = user; // a new password ends older logins
     }
     next();
   });
@@ -102,9 +105,7 @@ export function createApp(db, env) {
     const name = text(req.body, 'name', { max: 120, label: 'Name' });
     const mail = email(req.body);
     const tel = phone(req.body, 'phone', 'Phone number');
-    const pass = typeof req.body.password === 'string' ? req.body.password : '';
-    if (pass.length < 8) fail(400, 'Password must be at least 8 characters.');
-    if (Buffer.byteLength(pass) > 72) fail(400, 'Password is too long.');
+    const pass = newPassword(req.body);
     let id;
     try {
       ({ id } = await db.run('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)',
@@ -123,6 +124,17 @@ export function createApp(db, env) {
     const ok = await bcrypt.compare(String(req.body.password || ''), user?.password_hash || DUMMY_HASH);
     if (!user || !ok) fail(401, 'Wrong email or password.');
     signIn(res, user);
+  });
+
+  app.post('/api/forgot', authLimit, async (req, res) => {
+    const mail = email(req.body);
+    res.json({ ok: true });
+    passwordReset.request(mail).catch((e) => console.error('Password code not sent:', e.message));
+  });
+  app.post('/api/reset', authLimit, async (req, res) => {
+    const mail = email(req.body);
+    const code = String(req.body.code ?? '').replace(/\s/g, '');
+    signIn(res, await passwordReset.finish(mail, code, newPassword(req.body)));
   });
 
   app.post('/api/logout', (req, res) => res.clearCookie('session', cookie).json({ ok: true }));
@@ -182,6 +194,25 @@ export function createApp(db, env) {
     res.status(201).json({ ok: true });
   });
 
+  // ---- Webinar offers ----
+  // Someone who opened checkout in time may still be typing the Transaction ID when the offer ends.
+  const GRACE = 30 * 60_000;
+  const OFFERS = `SELECT o.slug, o.title, o.note, o.price, o.ends_at, o.course_id, c.slug AS c_slug, c.title AS c_title, c.price AS c_price,
+      c.image, c.summary, c.modules, c.instructor, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons
+    FROM offers o JOIN courses c ON c.id = o.course_id WHERE o.published = 1 AND c.published = 1`;
+  const showOffer = (o) => ({
+    slug: o.slug, title: o.title, note: o.note, price: o.price, ends_at: Number(o.ends_at), now: Date.now(),
+    course: { slug: o.c_slug, title: o.c_title, price: o.c_price, image: o.image, summary: o.summary, modules: o.modules, instructor: o.instructor, lessons: Number(o.lessons) },
+  });
+  app.get('/api/offers', async (req, res) => {
+    res.json((await db.all(`${OFFERS} AND o.ends_at > ? ORDER BY o.ends_at`, [Date.now()])).map(showOffer));
+  });
+  app.get('/api/offers/:slug', async (req, res) => {
+    const offer = await db.get(`${OFFERS} AND o.slug = ?`, [req.params.slug]);
+    if (!offer) fail(404, 'This offer was not found.');
+    res.json(showOffer(offer));
+  });
+
   // ---- Buying and learning ----
   app.get('/api/payment-methods', (req, res) => {
     res.json(Object.entries(methods).filter(([, n]) => n).map(([id, number]) => ({ id, number })));
@@ -198,11 +229,18 @@ export function createApp(db, env) {
     const open = await db.get(
       "SELECT status FROM orders WHERE user_id = ? AND course_id = ? AND status IN ('pending', 'approved')", [req.user.id, course.id]);
     if (open) fail(409, open.status === 'approved' ? 'You already own this course.' : 'Your payment for this course is already being checked.');
+    let { price } = course;
+    const wanted = typeof req.body.offer === 'string' ? req.body.offer : '';
+    if (wanted) {
+      const offer = await db.get(`${OFFERS} AND o.slug = ? AND o.course_id = ?`, [wanted, course.id]);
+      if (!offer || Date.now() > Number(offer.ends_at) + GRACE) fail(409, `This offer has ended. If you already sent the money, please contact us. The price is now ${course.price} BDT.`);
+      price = offer.price;
+    }
     try {
       // The price always comes from the database, never from the browser.
       const { id } = await db.run(
-        'INSERT INTO orders (user_id, course_id, amount, method, sender_number, trx_id) VALUES (?, ?, ?, ?, ?, ?)',
-        [req.user.id, course.id, course.price, method, sender, trx]);
+        'INSERT INTO orders (user_id, course_id, amount, method, sender_number, trx_id, offer) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [req.user.id, course.id, price, method, sender, trx, wanted]);
       await crmSync.changed(req.user.id);
       res.status(201).json({ id, status: 'pending' });
     } catch (e) {
@@ -283,7 +321,7 @@ export function createApp(db, env) {
       try {
         await db.run(`DELETE FROM ${table} WHERE id = ?`, [Number(req.params.id) || 0]);
       } catch (e) {
-        if (isInUse(e)) fail(409, 'Students have orders for this course. Unpublish it instead of deleting it.');
+        if (isInUse(e)) fail(409, 'This course has orders or offers. Hide it instead of deleting it.');
         throw e;
       }
       res.json({ ok: true });

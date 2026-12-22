@@ -20,7 +20,7 @@ email and password are inside it. Log in with them to open the admin area.
 - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: used once, when setup creates the admin account.
 - `DB_CLIENT`: `sqlite` (a local file) or `mysql` (fill in the `MYSQL_` values, then run `npm run setup`).
 
-- `CRM_SYNC_KEY`: sends accounts and payments to the CRM. Use the same text as `WEBSITE_SYNC_KEY` in the CRM's `.env`.
+- `CRM_SYNC_KEY`: sends accounts and payments to the CRM, and "Forgot password" codes through its SMS gateway. Use the same text as `WEBSITE_SYNC_KEY` in the CRM's `.env`.
 
 Never commit `.env`.
 

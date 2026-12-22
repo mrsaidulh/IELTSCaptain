@@ -19,6 +19,7 @@ export async function api(url, method = 'GET', body) {
 export function useApi(url) {
   const [state, setState] = useState({ url: null, data: null, error: null });
   const reload = useCallback(() => {
+    if (!url) return undefined; // nothing to load
     let live = true;
     api(url).then(
       (data) => live && setState({ url, data, error: null }),

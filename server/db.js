@@ -50,10 +50,26 @@ const schema = (id, suffix) => [
     id ${id}, word VARCHAR(100) NOT NULL, type VARCHAR(30) NOT NULL DEFAULT '',
     topic VARCHAR(60) NOT NULL DEFAULT '', meaning VARCHAR(500) NOT NULL,
     example VARCHAR(500) NOT NULL DEFAULT '')`,
+  // Webinar prices. ends_at is in milliseconds.
+  `CREATE TABLE IF NOT EXISTS offers (
+    id ${id}, slug VARCHAR(190) NOT NULL UNIQUE, title VARCHAR(190) NOT NULL,
+    course_id INT NOT NULL, price INT NOT NULL, ends_at BIGINT NOT NULL,
+    note VARCHAR(500) NOT NULL DEFAULT '', published INT NOT NULL DEFAULT 1,
+    FOREIGN KEY (course_id) REFERENCES courses(id))`,
+  `CREATE TABLE IF NOT EXISTS password_resets (
+    user_id INT PRIMARY KEY, code_hash VARCHAR(64) NOT NULL, expires_at BIGINT NOT NULL,
+    tries INT NOT NULL DEFAULT 0, sent_at BIGINT NOT NULL, sent_count INT NOT NULL, first_at BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
   // Students whose news the CRM has not received yet
   `CREATE TABLE IF NOT EXISTS crm_queue (
     id ${id}, user_id INT NOT NULL, ad VARCHAR(500) NOT NULL DEFAULT '')`,
 ].map((s) => s + suffix);
+
+// Columns added after the first version. Databases made before that get them at the next start.
+const ADDED = [
+  ['orders', 'offer', "VARCHAR(190) NOT NULL DEFAULT ''"],
+  ['users', 'password_changed_at', 'BIGINT NOT NULL DEFAULT 0'],
+];
 
 async function openMysql(env) {
   const mysql = await import('mysql2/promise');
@@ -98,6 +114,13 @@ async function openSqlite(file) {
 export async function openDb(env, file = env.SQLITE_FILE || path.join(import.meta.dirname, 'data', 'site.db')) {
   const db = env.DB_CLIENT === 'mysql' ? await openMysql(env) : await openSqlite(file);
   db.get = async (sql, p) => (await db.all(sql, p))[0];
+  for (const [table, column, type] of ADDED) {
+    try {
+      await db.all(`SELECT ${column} FROM ${table} LIMIT 1`);
+    } catch {
+      await db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
+  }
   return db;
 }
 

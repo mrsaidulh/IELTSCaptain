@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { FaCheck, FaCirclePlay, FaLock } from 'react-icons/fa6';
 import { api, day, money, useApi } from '../api.js';
 import { useUser } from '../user.js';
@@ -119,15 +119,20 @@ export function Course() {
 export function Checkout() {
   const { slug } = useParams();
   const { user } = useUser();
+  const offerSlug = new URLSearchParams(useLocation().search).get('offer');
+  const offer = useApi(offerSlug && `/offers/${encodeURIComponent(offerSlug)}`);
   const course = useApi(`/courses/${slug}`);
   const methods = useApi('/payment-methods');
   const [picked, setPicked] = useState(null);
   const c = course.data;
   const method = methods.data?.find((m) => m.id === picked) || methods.data?.[0];
-  const f = useForm((v) => api('/orders', 'POST', { ...v, course_id: c.id, method: method.id }));
+  // Decided once, when the page opens: the price must not change while someone is paying.
+  const o = offer.data?.course.slug === slug && offer.data.ends_at > offer.data.now ? offer.data : null;
+  const price = o ? o.price : c?.price;
+  const f = useForm((v) => api('/orders', 'POST', { ...v, course_id: c.id, method: method.id, offer: o?.slug }));
   const error = course.error || methods.error;
   if (error) return <Problem error={error} />;
-  if (!c || !methods.data) return <Loading />;
+  if (!c || !methods.data || (offerSlug && !offer.data && !offer.error)) return <Loading />;
 
   let body;
   if (f.done || c.orderStatus === 'pending') {
@@ -145,7 +150,8 @@ export function Checkout() {
   } else {
     body = (
       <form className="panel narrow" onSubmit={f.onSubmit}>
-        <div className="summary"><span>{c.title}</span><b>{money(c.price)}</b></div>
+        {offerSlug && !o && <p className="note bad">The webinar offer has ended. This is the normal price.</p>}
+        <div className="summary"><span>{c.title}{o && <small>Webinar price</small>}</span><b>{money(price)}</b></div>
         <fieldset className="methods">
           <legend>Payment method</legend>
           {methods.data.map((m) => (
@@ -156,7 +162,7 @@ export function Checkout() {
         </fieldset>
         <ol className="steps">
           <li>Open your {METHOD[method.id]} app and choose <b>Send Money</b>.</li>
-          <li>Send <b>{money(c.price)}</b> to <b>{method.number}</b>.</li>
+          <li>Send <b>{money(price)}</b> to <b>{method.number}</b>.</li>
           <li>Enter your number and the Transaction ID below.</li>
         </ol>
         <Field label={`Your ${METHOD[method.id]} number`} name="sender_number" type="tel" required />

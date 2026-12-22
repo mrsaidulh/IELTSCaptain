@@ -9,11 +9,12 @@ import '@fontsource/rubik/latin-800.css';
 import './style.css';
 import { api } from './api.js';
 import { UserContext, useUser } from './user.js';
-import { Footer, Header, Loading, SlimFooter } from './ui.jsx';
+import { Footer, Header, Loading, SlimFooter, WhatsApp } from './ui.jsx';
 import { rememberAd } from './LeadForm.jsx';
 import Home from './pages/Home.jsx';
 import Webinar from './pages/Webinar.jsx';
-import Auth from './pages/Auth.jsx';
+import Offer from './pages/Offer.jsx';
+import Auth, { Forgot } from './pages/Auth.jsx';
 import { Checkout, Course, Courses, Dashboard } from './pages/Learning.jsx';
 import { Blogs, Contact, Gallery, NotFound, Post, Vocabulary } from './pages/Content.jsx';
 
@@ -22,8 +23,8 @@ const Admin = lazy(() => import('./pages/Admin.jsx'));
 
 function Private({ admin, children }) {
   const { user } = useUser();
-  const { pathname } = useLocation();
-  if (!user) return <Navigate to="/login" replace state={{ from: pathname }} />;
+  const { pathname, search } = useLocation();
+  if (!user) return <Navigate to={search.includes('offer=') ? '/register' : '/login'} replace state={{ from: pathname + search }} />;
   return admin && user.role !== 'admin' ? <Navigate to="/dashboard" replace /> : children;
 }
 
@@ -38,8 +39,8 @@ function ScrollManager() {
 }
 
 function App() {
-  // The webinar page is where ads lead: only the logo, so nothing distracts from registering.
-  const slim = /^\/webinar\/?$/.test(useLocation().pathname);
+  // The webinar and offer pages have one job each: only the logo, so nothing distracts from it.
+  const slim = /^\/(webinar|offer\/[^/]+)\/?$/.test(useLocation().pathname);
   const [user, setUser] = useState(undefined);
   useEffect(() => { api('/me').then((r) => setUser(r.user), () => setUser(null)); }, []);
 
@@ -54,6 +55,7 @@ function App() {
             <Route path="/courses" element={<Courses />} />
             <Route path="/courses/:slug" element={<Course />} />
             <Route path="/webinar" element={<Webinar />} />
+            <Route path="/offer/:slug" element={<Offer />} />
             <Route path="/vocabulary" element={<Vocabulary />} />
             <Route path="/contact" element={<Contact />} />
             <Route path="/gallery" element={<Gallery />} />
@@ -63,6 +65,7 @@ function App() {
               <>
                 <Route path="/login" element={<Auth key="login" mode="login" />} />
                 <Route path="/register" element={<Auth key="register" mode="register" />} />
+                <Route path="/forgot" element={<Forgot />} />
                 <Route path="/checkout/:slug" element={<Private><Checkout /></Private>} />
                 <Route path="/dashboard" element={<Private><Dashboard /></Private>} />
                 <Route path="/admin" element={<Private admin><Admin /></Private>} />
@@ -73,6 +76,7 @@ function App() {
         </Suspense>
       </main>
       {slim ? <SlimFooter /> : <Footer />}
+      <WhatsApp />
     </UserContext>
   );
 }

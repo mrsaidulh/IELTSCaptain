@@ -5,10 +5,21 @@ const utc = (v) => Date.parse(`${String(v).replace(' ', 'T').replace(/Z$/, '')}Z
 
 export function createCrmSync(db, env, crmUrl) {
   const key = (env.CRM_SYNC_KEY || '').trim();
-  const url = `${(env.CRM_SYNC_URL || crmUrl).replace(/\/+$/, '')}/api/website/sync`;
+  const base = `${(env.CRM_SYNC_URL || crmUrl).replace(/\/+$/, '')}/api/website`;
   let running = null;
   let again = false;
   let problem = '';
+
+  async function post(path, body) {
+    const r = await fetch(base + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Website-Key': key },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!r.ok) throw new Error(`the CRM answered ${r.status}`);
+    return r.json();
+  }
 
   // The student's whole current state goes each time, so an old message can never undo a newer one.
   async function send(userId, ad) {
@@ -16,19 +27,13 @@ export function createCrmSync(db, env, crmUrl) {
     if (!user) return;
     const orders = await db.all(`SELECT o.id, o.amount, o.method, o.trx_id, o.status, o.created_at, c.title
       FROM orders o JOIN courses c ON c.id = o.course_id WHERE o.user_id = ? ORDER BY o.id`, [userId]);
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Website-Key': key },
-      body: JSON.stringify({
-        student: { id: user.id, name: user.name, email: user.email, phone: user.phone, createdAt: utc(user.created_at) },
-        ad,
-        orders: orders.map((o) => ({
-          id: o.id, course: o.title, amount: o.amount, method: o.method, trxId: o.trx_id, status: o.status, createdAt: utc(o.created_at),
-        })),
-      }),
-      signal: AbortSignal.timeout(30_000),
+    await post('/sync', {
+      student: { id: user.id, name: user.name, email: user.email, phone: user.phone, createdAt: utc(user.created_at) },
+      ad,
+      orders: orders.map((o) => ({
+        id: o.id, course: o.title, amount: o.amount, method: o.method, trxId: o.trx_id, status: o.status, createdAt: utc(o.created_at),
+      })),
     });
-    if (!r.ok) throw new Error(`the CRM answered ${r.status}`);
   }
 
   async function sendWaiting() {
@@ -66,6 +71,12 @@ export function createCrmSync(db, env, crmUrl) {
 
   return {
     flush,
+    /** The CRM has the SMS gateway. On this computer it only pretends, so the code is written here instead. */
+    async sendResetCode(phone, code) {
+      if (!key) throw new Error('CRM_SYNC_KEY is not set, so no SMS can be sent');
+      const { simulated } = await post('/reset-sms', { phone, code });
+      if (simulated && env.NODE_ENV !== 'production') console.log(`Password code for ${phone}: ${code}`);
+    },
     /** Never fails and never waits for the CRM, so a CRM problem cannot stop a student. */
     async changed(userId, ad = '') {
       if (!key) return;
