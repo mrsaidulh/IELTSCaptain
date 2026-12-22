@@ -98,6 +98,51 @@ test('bad logins and bad forms are rejected', async () => {
   assert.equal((await c('POST', '/contact')).status, 400);
 });
 
+test('accounts and payments reach the CRM, even if it was down', async (t) => {
+  const got = [];
+  let up = false;
+  const crm = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; }).on('end', () => {
+      if (up) got.push({ url: req.url, key: req.headers['x-website-key'], ...JSON.parse(body) });
+      res.writeHead(up ? 200 : 502).end('{}');
+    });
+  }).listen(0);
+  await new Promise((r) => crm.once('listening', r));
+  const site = createApp(db, { ...env, CRM_SYNC_KEY: 'k'.repeat(40), CRM_SYNC_URL: `http://localhost:${crm.address().port}` }).listen(0);
+  await new Promise((r) => site.once('listening', r));
+  t.after(() => { site.close(); crm.close(); });
+  const as = () => {
+    let cookie = '';
+    return async (method, url, body) => {
+      const r = await fetch(`http://localhost:${site.address().port}/api${url}`, { method, headers: { 'Content-Type': 'application/json', cookie }, body: body && JSON.stringify(body) });
+      cookie = r.headers.get('set-cookie')?.split(';')[0] || cookie;
+      return { status: r.status, data: await r.json() };
+    };
+  };
+  const until = async (ok) => { for (let i = 0; i < 100; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 20)); } assert.fail('waited too long'); };
+
+  const student = as();
+  const boss = as();
+  assert.equal((await student('POST', '/register', { name: 'Sync', email: 'sync@example.com', phone: '01733000001', password: 'password123', ad: 'utm_source=facebook' })).status, 201);
+  await boss('POST', '/login', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+  assert.equal((await student('GET', '/admin/crm')).status, 403);
+  await until(async () => (await boss('GET', '/admin/crm')).data.problem);
+  assert.equal((await boss('GET', '/admin/crm')).data.waiting, 1, 'kept while the CRM is down');
+
+  up = true;
+  const course = (await student('GET', '/courses')).data[0];
+  const order = await student('POST', '/orders', { course_id: course.id, method: 'bkash', sender_number: '01733000001', trx_id: 'SYNC12345' });
+  assert.equal(order.status, 201);
+  await until(() => got.some((m) => m.orders[0]?.status === 'pending'));
+  assert.deepEqual([got[0].url, got[0].key, got[0].ad, got[0].student.phone], ['/api/website/sync', 'k'.repeat(40), 'utm_source=facebook', '01733000001']);
+  assert.equal((await boss('PUT', `/admin/orders/${order.data.id}`, { status: 'approved' })).status, 200);
+  await until(() => got.some((m) => m.orders[0]?.status === 'approved'));
+  assert.equal(got.at(-1).orders[0].amount, course.price);
+  assert.ok(Math.abs(got.at(-1).orders[0].createdAt - Date.now()) < 60_000, 'times are UTC');
+  await until(async () => (await boss('GET', '/admin/crm')).data.waiting === 0);
+});
+
 test('webinars come from the CRM, and the last list is kept when it is down', async (t) => {
   const HOUR = 3600_000;
   let asked = 0;

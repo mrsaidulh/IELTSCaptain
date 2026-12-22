@@ -2,12 +2,13 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { api } from '../api.js';
 import { useUser } from '../user.js';
 import { Field, PageTitle, Result, useForm } from '../ui.jsx';
+import { rememberedAd } from '../LeadForm.jsx';
 
 export default function Auth({ mode }) {
   const { user, setUser } = useUser();
   const { state } = useLocation();
   const signup = mode === 'register';
-  const f = useForm(async (v) => setUser((await api(`/${mode}`, 'POST', v)).user));
+  const f = useForm(async (v) => setUser((await api(`/${mode}`, 'POST', signup ? { ...v, ad: rememberedAd() } : v)).user));
   if (user) return <Navigate to={state?.from || (user.role === 'admin' ? '/admin' : '/dashboard')} replace />;
   return (
     <>

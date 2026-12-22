@@ -50,6 +50,9 @@ const schema = (id, suffix) => [
     id ${id}, word VARCHAR(100) NOT NULL, type VARCHAR(30) NOT NULL DEFAULT '',
     topic VARCHAR(60) NOT NULL DEFAULT '', meaning VARCHAR(500) NOT NULL,
     example VARCHAR(500) NOT NULL DEFAULT '')`,
+  // Students whose news the CRM has not received yet
+  `CREATE TABLE IF NOT EXISTS crm_queue (
+    id ${id}, user_id INT NOT NULL, ad VARCHAR(500) NOT NULL DEFAULT '')`,
 ].map((s) => s + suffix);
 
 async function openMysql(env) {

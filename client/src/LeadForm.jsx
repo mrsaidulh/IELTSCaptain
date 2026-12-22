@@ -11,9 +11,13 @@ export function rememberAd() {
   try { sessionStorage.setItem(KEY, new URLSearchParams(tags)); } catch { /* storage is blocked */ }
 }
 
+export function rememberedAd() {
+  try { return sessionStorage.getItem(KEY) || ''; } catch { return ''; }
+}
+
 function formUrl(path, params) {
   const query = new URLSearchParams(params);
-  try { new URLSearchParams(sessionStorage.getItem(KEY) || '').forEach((v, k) => query.set(k, v)); } catch { /* storage is blocked */ }
+  new URLSearchParams(rememberedAd()).forEach((v, k) => query.set(k, v));
   return `${site.crmUrl}${path}${query.size ? `?${query}` : ''}`;
 }
 

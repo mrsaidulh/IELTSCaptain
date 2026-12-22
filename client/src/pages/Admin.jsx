@@ -115,6 +115,24 @@ function Table({ url, head, row }) {
   );
 }
 
+// Whether the CRM has heard about every account and payment
+function CrmStatus() {
+  const { data, reload } = useApi('/admin/crm');
+  const [problem, setProblem] = useState('');
+  if (!data) return null;
+  if (!data.connected) return <p className="note bad">The CRM is not connected, so it does not know who has paid. Add CRM_SYNC_KEY to the website's .env file.</p>;
+  const sendAll = async () => {
+    try { await api('/admin/crm', 'POST'); setProblem(''); setTimeout(reload, 1500); } catch (e) { setProblem(e.message); }
+  };
+  return (
+    <div className="row-actions">
+      <span>{data.waiting ? `${data.waiting} student${data.waiting > 1 ? 's' : ''} still to send to the CRM${data.problem ? ` (${data.problem})` : ''}. The website tries again every minute.` : 'The CRM is up to date.'}</span>
+      <button type="button" onClick={sendAll}>Send all students again</button>
+      {problem && <span role="alert">{problem}</span>}
+    </div>
+  );
+}
+
 function Orders() {
   const [problem, setProblem] = useState('');
   const set = async (id, status, reload) => {
@@ -123,6 +141,7 @@ function Orders() {
   return (
     <>
       <p>Check each Transaction ID in your bKash or Nagad app before you approve it.</p>
+      <CrmStatus />
       {problem && <p className="note bad" role="alert">{problem}</p>}
       <Table url="/admin/orders" head={['Student', 'Course', 'Payment', 'Date', 'Status', 'Action']} row={(o, reload) => [
         <><b>{o.name}</b><small>{o.email}</small><small>{o.phone}</small></>,

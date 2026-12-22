@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { createCrmSync } from './crmSync.js';
 import { isDuplicate, isInUse } from './db.js';
 import { EDITABLE, HttpError, email, fail, phone, readRow, text } from './validate.js';
 
@@ -19,6 +20,7 @@ export function createApp(db, env) {
   const prod = env.NODE_ENV === 'production';
   const methods = { bkash: env.BKASH_NUMBER, nagad: env.NAGAD_NUMBER };
   const crm = (env.CRM_URL || 'https://crm.ieltscaptain.com').replace(/\/+$/, '');
+  const crmSync = createCrmSync(db, env, crm);
   const app = express();
   app.set('trust proxy', Number(env.TRUST_PROXY || 0));
   app.use(helmet({
@@ -111,6 +113,7 @@ export function createApp(db, env) {
       if (isDuplicate(e)) fail(409, 'An account with this email already exists. Please log in.');
       throw e;
     }
+    await crmSync.changed(id, req.body.ad);
     res.status(201);
     signIn(res, { id, name, email: mail, phone: tel, role: 'student' });
   });
@@ -200,6 +203,7 @@ export function createApp(db, env) {
       const { id } = await db.run(
         'INSERT INTO orders (user_id, course_id, amount, method, sender_number, trx_id) VALUES (?, ?, ?, ?, ?, ?)',
         [req.user.id, course.id, course.price, method, sender, trx]);
+      await crmSync.changed(req.user.id);
       res.status(201).json({ id, status: 'pending' });
     } catch (e) {
       if (isDuplicate(e)) fail(409, 'This transaction ID has already been used.');
@@ -234,10 +238,14 @@ export function createApp(db, env) {
   admin.put('/orders/:id', async (req, res) => {
     const id = Number(req.params.id) || 0;
     if (!['approved', 'rejected'].includes(req.body.status)) fail(400, 'Unknown status.');
-    if (!(await db.get('SELECT id FROM orders WHERE id = ?', [id]))) fail(404, 'Order not found.');
+    const order = await db.get('SELECT user_id FROM orders WHERE id = ?', [id]);
+    if (!order) fail(404, 'Order not found.');
     await db.run('UPDATE orders SET status = ? WHERE id = ?', [req.body.status, id]);
+    await crmSync.changed(order.user_id);
     res.json({ ok: true });
   });
+  admin.get('/crm', async (req, res) => res.json(await crmSync.status()));
+  admin.post('/crm', async (req, res) => { await crmSync.all(); res.json({ ok: true }); });
   admin.get('/students', async (req, res) => {
     res.json(await db.all(`SELECT u.id, u.name, u.email, u.phone, u.created_at,
         (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id AND o.status = 'approved') AS courses

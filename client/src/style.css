@@ -253,7 +253,7 @@ progress { width: 100%; height: 8px; accent-color: var(--red); }
 .rows button, .row-actions button { padding: 7px 14px; border: 1px solid #a8a4b5; border-radius: 8px; background: #fff; color: var(--ink); }
 .rows button:hover, .row-actions button:hover { background: var(--lavender); }
 .admin button.danger { border-color: #e6a5ae; color: #a30d23; }
-.row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .table-scroll { margin-top: 16px; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 12px 14px 12px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
