@@ -335,7 +335,8 @@ function BatchPick({ order, course, value, name, batches, onMove }) {
   );
 }
 
-const EVENTS = { login: 'Logged in', register: 'Made the account', reset: 'New password by SMS', wrong: 'Wrong password', class: 'Joined class', blocked: 'Tried from another device' };
+const EVENTS = { login: 'Logged in', register: 'Made the account', reset: 'New password by SMS', wrong: 'Wrong password', class: 'Joined class', blocked: 'Tried from another device',
+  locked: 'Tried to log in while locked', lock: 'Account locked', unlock: 'Account unlocked', password: 'Password changed' };
 const DEVICE = { this: 'Class device', other: 'Other device', none: 'No class device yet' };
 
 function LoginHistory({ rows }) {
@@ -347,13 +348,41 @@ function LoginHistory({ rows }) {
         <tbody>{rows.map((r, i) => (
           <tr key={i}>
             <td>{clock(r.created_at)}</td>
-            <td><span className={['wrong', 'blocked'].includes(r.kind) ? 'badge rejected' : ''}>{EVENTS[r.kind] || r.kind}</span>{r.batch && <small>{r.batch}</small>}</td>
+            <td><span className={['wrong', 'blocked', 'locked', 'lock'].includes(r.kind) ? 'badge rejected' : ''}>{EVENTS[r.kind] || r.kind}</span>{r.batch && <small>{r.batch}</small>}</td>
             <td>{r.ip || '-'}</td>
             <td>{r.device}<small>{DEVICE[r.status]}</small></td>
           </tr>
         ))}</tbody>
       </table>
     </div>
+  );
+}
+
+// No letters or numbers that look alike, because the admin reads it out or types it in a message
+const makePassword = () => Array.from(crypto.getRandomValues(new Uint32Array(10)), (n) => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('');
+
+/** A new password that the admin gives to the student. It is shown only here, never again. */
+function NewPassword({ student, onClose }) {
+  const [password, setPassword] = useState('');
+  const [saved, setSaved] = useState('');
+  const f = useForm(async () => { await api(`/admin/students/${student.id}/password`, 'PUT', { password }); setSaved(password); });
+  if (saved) {
+    return (
+      <div className="note good">
+        <p>The new password of {student.name} is <b>{saved}</b></p>
+        <p>Give it to the student now, because it is not shown again. All their older logins have ended.</p>
+        <div className="row-actions"><button type="button" onClick={onClose}>Done</button></div>
+      </div>
+    );
+  }
+  return (
+    <form className="inline-form" onSubmit={f.onSubmit}>
+      <Field label="New password" name="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength="8" maxLength="72" autoComplete="off" />
+      <button type="button" className="btn line" onClick={() => setPassword(makePassword())}>Make one for me</button>
+      <button className="btn red" disabled={f.busy}>Save password</button>
+      <button type="button" className="btn line" onClick={onClose}>Cancel</button>
+      <Result form={f} />
+    </form>
   );
 }
 
@@ -412,9 +441,14 @@ function Student({ id, onClose, note }) {
   const batches = useApi('/admin/batches').data || [];
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState('');
+  const [changing, setChanging] = useState(false);
   const run = async (...call) => {
     try { await api(...call); setProblem(''); } catch (e) { setProblem(e.message); }
     reload();
+  };
+  const lock = (locked) => {
+    if (locked && !window.confirm(`Lock the account of ${data.student.name}? They are logged out now and cannot log in or join classes until you unlock it.`)) return;
+    run(`/admin/students/${id}/lock`, 'PUT', { locked });
   };
   const back = <button type="button" className="btn line" onClick={onClose}>Back to students</button>;
   if (error) return <>{back}<Problem error={error} /></>;
@@ -426,8 +460,14 @@ function Student({ id, onClose, note }) {
       {back}
       {note && <p className="note good">{note}</p>}
       {problem && <p className="note bad" role="alert">{problem}</p>}
-      <h2>{s.name}</h2>
+      <h2>{s.name} {!!s.locked && <span className="badge rejected">Locked</span>}</h2>
       <p><a href={`tel:${s.phone}`}>{s.phone}</a><br /><a href={`mailto:${s.email}`}>{s.email}</a><br />Joined {day(s.created_at)}</p>
+      {changing ? <NewPassword student={s} onClose={() => { setChanging(false); reload(); }} /> : (
+        <div className="row-actions account-actions">
+          <button type="button" onClick={() => setChanging(true)}>Change password</button>
+          {s.locked ? <button type="button" onClick={() => lock(false)}>Unlock account</button> : <button type="button" className="danger" onClick={() => lock(true)}>Lock account</button>}
+        </div>
+      )}
       <div className="section-head">
         <h2>Courses</h2>
         <button type="button" className="btn red" onClick={() => setAdding(true)}>Add a course</button>
@@ -495,7 +535,7 @@ function Students() {
     <>
       <button type="button" className="btn red" onClick={() => setAdding(true)}>Add a student</button>
       <Table url="/admin/students" head={['Student', 'Batch', 'Last login', 'Class device', 'Courses', 'Lessons finished', 'Joined']} row={(s) => [
-        <><button type="button" className="as-link" onClick={() => setOpen({ id: s.id })}>{s.name}</button><small>{s.phone}</small><small>{s.email}</small></>,
+        <><button type="button" className="as-link" onClick={() => setOpen({ id: s.id })}>{s.name}</button>{!!s.locked && <> <span className="badge rejected">Locked</span></>}<small>{s.phone}</small><small>{s.email}</small></>,
         s.batches ? s.batches.split(',').map((b) => <small key={b}>{b}</small>) : '-',
         s.last_login ? clock(s.last_login) : '-',
         s.device || '-',

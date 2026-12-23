@@ -6,7 +6,7 @@ import { fail } from './validate.js';
 export function createPasswordReset(db, env, sendCode) {
   const codes = createSmsCodes(db, env, 'password_resets', 'reset');
   // The admin password cannot be changed by SMS: whoever holds that phone would control the website.
-  const find = (mail) => db.get("SELECT id, name, email, phone, role FROM users WHERE email = ? AND role = 'student'", [mail]);
+  const find = (mail) => db.get("SELECT id, name, email, phone, role FROM users WHERE email = ? AND role = 'student' AND locked = 0", [mail]);
 
   return {
     /** Runs after the answer has gone out, so nobody can see from it whether the account exists. */

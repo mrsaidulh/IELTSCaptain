@@ -584,3 +584,4 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
 .history { max-height: 460px; overflow-y: auto; }
 .admin h3 { margin-top: 20px; font-size: 18px; font-weight: 500; }
 .inline-form .field { margin-bottom: 0; }
+.account-actions { margin-top: 14px; }

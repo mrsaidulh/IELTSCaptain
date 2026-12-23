@@ -615,3 +615,42 @@ test('the admin sees logins with address and device, and puts students in batche
   assert.equal(seen.device.token_hash, undefined);
   assert.equal((await s('GET', `/admin/students/${id}`)).status, 403);
 });
+
+test('the admin can lock a student and set a new password', async () => {
+  const at = await listen(createApp(db, env));
+  const who = { email: 'lock@example.com', password: 'password123' };
+  const s = browser(at), admin = browser(at);
+  await s('POST', '/register', { ...who, name: 'Lock', phone: '01711111111' });
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const { id } = (await admin('GET', '/admin/students')).data.find((x) => x.email === who.email);
+  assert.equal((await s('PUT', `/admin/students/${id}/lock`, { locked: false })).status, 403);
+  assert.equal((await s('PUT', `/admin/students/${id}/password`, { password: 'my-own-choice' })).status, 403);
+  const boss = await db.get("SELECT id FROM users WHERE role = 'admin'");
+  assert.equal((await admin('PUT', `/admin/students/${boss.id}/lock`, { locked: true })).status, 404);
+  assert.equal((await admin('PUT', `/admin/students/${boss.id}/password`, { password: 'password999' })).status, 404);
+
+  // Locked: out at once, and neither the password nor an SMS code lets them in
+  assert.equal((await s('GET', '/my/orders')).status, 200);
+  assert.equal((await admin('PUT', `/admin/students/${id}/lock`, { locked: true })).status, 200);
+  assert.equal((await s('GET', '/my/orders')).status, 401);
+  const refused = await s('POST', '/login', who);
+  assert.deepEqual([refused.status, refused.data.error], [403, 'Your account is locked. Please contact us.']);
+  assert.equal((await s('POST', '/login', { ...who, password: 'not-this-one' })).status, 401); // says nothing about the lock
+  await s('POST', '/forgot', { email: who.email });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await db.get('SELECT user_id FROM password_resets WHERE user_id = ?', [id]) || null, null);
+  assert.equal((await admin('GET', '/admin/students')).data.find((x) => x.id === id).locked, 1);
+  await admin('PUT', `/admin/students/${id}/lock`, { locked: false });
+  assert.equal((await s('POST', '/login', who)).status, 200);
+
+  // A new password ends the older logins
+  assert.equal((await admin('PUT', `/admin/students/${id}/password`, { password: 'short' })).status, 400);
+  await new Promise((r) => setTimeout(r, 1100)); // login times are whole seconds
+  assert.equal((await admin('PUT', `/admin/students/${id}/password`, { password: 'new-password-1' })).status, 200);
+  assert.equal((await s('GET', '/my/orders')).status, 401);
+  assert.equal((await s('POST', '/login', who)).status, 401);
+  assert.equal((await s('POST', '/login', { ...who, password: 'new-password-1' })).status, 200);
+  const { history } = (await admin('GET', `/admin/students/${id}`)).data;
+  assert.deepEqual(history.map((h) => h.kind), ['login', 'wrong', 'password', 'login', 'unlock', 'wrong', 'locked', 'lock', 'register']);
+  assert.equal(JSON.stringify(history).includes('new-password-1'), false);
+});

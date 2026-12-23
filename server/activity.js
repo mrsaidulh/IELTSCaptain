@@ -24,6 +24,10 @@ export function createActivity(db, devices) {
           [user.id, kind, visitorIp(req), deviceName(req.headers['user-agent']), device, Date.now()]);
       } catch (e) { console.error('Login not recorded:', e.message); }
     },
+    /** What the admin did with the account: lock, unlock or password */
+    async byAdmin(userId, kind) {
+      await db.run("INSERT INTO login_history (user_id, kind, ip, device, status, created_at) VALUES (?, ?, '', 'Admin', '', ?)", [userId, kind, Date.now()]);
+    },
     /** The newest 100 logins and class joins together. status is this, other or none: is it the class device? */
     async of(userId) {
       const logins = await db.all('SELECT kind, ip, device, status, created_at FROM login_history WHERE user_id = ? ORDER BY id DESC LIMIT 100', [userId]);

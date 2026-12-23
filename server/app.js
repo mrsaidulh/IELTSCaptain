@@ -74,7 +74,8 @@ export function createApp(db, env) {
       let token;
       try { token = jwt.verify(req.cookies.session, env.JWT_SECRET, { algorithms: ['HS256'] }); } catch { /* expired */ }
       const user = token && await db.get('SELECT * FROM users WHERE id = ?', [Number(token.sub)]);
-      if (user && token.iat >= user.password_changed_at) req.user = user; // a new password ends older logins
+      // A new password ends older logins, and a locked account is out at once.
+      if (user && !user.locked && token.iat >= user.password_changed_at) req.user = user;
     }
     next();
   });
@@ -156,6 +157,11 @@ export function createApp(db, env) {
     const ok = await bcrypt.compare(String(req.body.password || ''), user?.password_hash || DUMMY_HASH);
     if (user && !ok) await activity.log(req, user, 'wrong');
     if (!user || !ok) fail(401, 'Wrong email or password.');
+    // Said only to someone who knows the password
+    if (user.locked) {
+      await activity.log(req, user, 'locked');
+      fail(403, 'Your account is locked. Please contact us.');
+    }
     await signIn(req, res, user, 'login');
   });
 
@@ -447,7 +453,7 @@ export function createApp(db, env) {
   admin.get('/crm', async (req, res) => res.json(await crmSync.status()));
   admin.post('/crm', async (req, res) => { await crmSync.all(); res.json({ ok: true }); });
   admin.get('/students', async (req, res) => {
-    res.json(await db.all(`SELECT u.id, u.name, u.email, u.phone, u.created_at,
+    res.json(await db.all(`SELECT u.id, u.name, u.email, u.phone, u.created_at, u.locked,
         (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id AND o.status = 'approved') AS courses,
         (SELECT COUNT(DISTINCT l.id) FROM lessons l JOIN orders o ON o.course_id = l.course_id
           WHERE o.user_id = u.id AND o.status = 'approved') AS lessons,
@@ -456,11 +462,11 @@ export function createApp(db, env) {
         (SELECT MAX(p.done_at) FROM lesson_progress p WHERE p.user_id = u.id) AS last_lesson,
         (SELECT GROUP_CONCAT(b.name) FROM orders o JOIN batches b ON b.id = o.batch_id WHERE o.user_id = u.id AND o.status = 'approved') AS batches,
         (SELECT d.name FROM student_devices d WHERE d.user_id = u.id) AS device,
-        (SELECT MAX(h.created_at) FROM login_history h WHERE h.user_id = u.id AND h.kind <> 'wrong') AS last_login
+        (SELECT MAX(h.created_at) FROM login_history h WHERE h.user_id = u.id AND h.kind IN ('login', 'register', 'reset')) AS last_login
       FROM users u WHERE u.role = 'student' ORDER BY u.id DESC`));
   });
   admin.get('/students/:id', async (req, res) => {
-    const student = await db.get("SELECT id, name, email, phone, created_at FROM users WHERE id = ? AND role = 'student'", [Number(req.params.id) || 0]);
+    const student = await db.get("SELECT id, name, email, phone, created_at, locked FROM users WHERE id = ? AND role = 'student'", [Number(req.params.id) || 0]);
     if (!student) fail(404, 'Student not found.');
     const orders = await db.all(`SELECT o.id, o.course_id, o.batch_id, o.amount, o.method, o.sender_number, o.trx_id, o.offer, o.status, o.created_at, c.title
       FROM orders o JOIN courses c ON c.id = o.course_id WHERE o.user_id = ? ORDER BY o.id DESC`, [student.id]);
@@ -509,6 +515,24 @@ export function createApp(db, env) {
     if (!zoom.connected || !meetingId(b.join_url)) fail(400, 'Add the Zoom keys and a Zoom meeting link first.');
     const problem = await zoom.prepare(b.join_url).catch((e) => e.message);
     if (problem) fail(502, problem);
+    res.json({ ok: true });
+  });
+  // Only students: the admin's own account cannot be locked or changed from here.
+  const findStudent = async (req) => await db.get("SELECT id, locked FROM users WHERE id = ? AND role = 'student'", [Number(req.params.id) || 0]) || fail(404, 'Student not found.');
+  admin.put('/students/:id/lock', async (req, res) => {
+    const { id, locked } = await findStudent(req);
+    const lock = req.body.locked ? 1 : 0;
+    if (lock !== locked) {
+      await db.run('UPDATE users SET locked = ? WHERE id = ?', [lock, id]);
+      await activity.byAdmin(id, lock ? 'lock' : 'unlock');
+      if (lock) zoom.tidy(id).catch((e) => console.error('Zoom:', e.message));
+    }
+    res.json({ ok: true });
+  });
+  admin.put('/students/:id/password', async (req, res) => {
+    const { id } = await findStudent(req);
+    await db.run('UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?', [await bcrypt.hash(newPassword(req.body), 10), Math.floor(Date.now() / 1000), id]);
+    await activity.byAdmin(id, 'password');
     res.json({ ok: true });
   });
   admin.delete('/students/:id/device', async (req, res) => { await devices.reset(Number(req.params.id) || 0); res.json({ ok: true }); });

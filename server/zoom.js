@@ -93,10 +93,10 @@ export function createZoom(db, env) {
       if (!making.has(key)) making.set(key, makeLink(user, meeting).finally(() => making.delete(key)));
       return making.get(key);
     },
-    /** Cancels personal links to classes this student is no longer in. */
+    /** Cancels personal links to classes this student is no longer in, and all of them if the account is locked. */
     async tidy(userId) {
       if (!connected) return;
-      const keep = (await db.all("SELECT b.join_url FROM orders o JOIN batches b ON b.id = o.batch_id WHERE o.user_id = ? AND o.status = 'approved'", [userId])).map((b) => meetingId(b.join_url));
+      const keep = (await db.all("SELECT b.join_url FROM orders o JOIN batches b ON b.id = o.batch_id JOIN users u ON u.id = o.user_id WHERE o.user_id = ? AND o.status = 'approved' AND u.locked = 0", [userId])).map((b) => meetingId(b.join_url));
       const links = await db.all('SELECT z.*, u.email FROM zoom_links z JOIN users u ON u.id = z.user_id WHERE z.user_id = ?', [userId]);
       for (const l of links.filter((x) => !keep.includes(x.meeting_id))) {
         try {
