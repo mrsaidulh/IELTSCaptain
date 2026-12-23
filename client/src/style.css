@@ -187,6 +187,11 @@ section { position: relative; }
 .note { margin: 12px 0 16px; padding: 10px 14px; border-radius: 8px; }
 .note.bad { background: #fdecee; color: #a30d23; }
 .note.good { background: #e8f6ee; color: #14603a; }
+.note.warn { background: #fff3d6; color: #6b4800; }
+.days { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 18px; padding: 0; border: 0; color: var(--ink); }
+.days legend { padding: 0; margin-bottom: 8px; }
+.days input { width: 18px; height: 18px; vertical-align: -3px; accent-color: var(--red); }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
 
 .price { font-size: 28px; font-weight: 600; color: var(--red); }
 .lesson-list { margin-top: 12px; }

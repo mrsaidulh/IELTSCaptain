@@ -31,11 +31,12 @@ const FORMS = {
     one: 'batch', title: (r) => `${r.name}: ${plainDay(r.starts_on)}`,
     sub: (r) => [r.schedule, r.seats ? `${r.seats} seats` : 'No seat limit', !r.join_url && 'no class link yet', !r.published && 'closed for joining'].filter(Boolean).join(' · '),
     fields: [['name', 'Batch name', 'text', 'For example: Batch 1'], ['starts_on', 'First class', 'date', 'People can join until this day'],
-      ['schedule', 'Class days and time', 'text', 'For example: Sat, Mon, Wed, 9:00 PM to 10:30 PM'],
+      ['class_days', 'Class days', 'days'], ['class_time', 'Class starts at (Bangladesh time)', 'time'],
+      ['class_minutes', 'Length of a class (minutes)', 'number', 'Students can join from 15 minutes before the start until the end'],
       ['seats', 'Seats', 'number', '0 means no limit'],
-      ['join_url', 'Live class link', 'text', 'Zoom or Google Meet. Only students who paid see it'],
+      ['join_url', 'Live class link', 'text', 'Zoom. Students never see it, they press a Join button'],
       ['lms_url', 'Exercises and tests link', 'text', 'Moodle. Only students who paid see it'],
-      ['note', 'Message to the students', 'text', 'Shown above the class link'], ['published', 'Open for joining', 'checkbox']],
+      ['note', 'Message to the students', 'text', 'Shown above the Join button'], ['published', 'Open for joining', 'checkbox']],
   },
   lessons: {
     one: 'material', title: (r) => `${r.position}. ${r.title}`, sub: (r) => (r.is_preview ? 'Free before joining' : 'Opens after joining'),
@@ -64,6 +65,20 @@ const FORMS = {
   },
 };
 
+const WEEKDAYS = [[6, 'Sat'], [0, 'Sun'], [1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri']];
+function DaysField({ label, name, value }) {
+  const [days, setDays] = useState((value || '').split(',').filter(Boolean).map(Number));
+  return (
+    <fieldset className="days">
+      <legend>{label}</legend>
+      <input type="hidden" name={name} value={days.join(',')} />
+      {WEEKDAYS.map(([n, text]) => (
+        <label key={n}><input type="checkbox" checked={days.includes(n)} onChange={() => setDays(days.includes(n) ? days.filter((d) => d !== n) : [...days, n])} /> {text}</label>
+      ))}
+    </fieldset>
+  );
+}
+
 function Editor({ table, row, extra, onClose }) {
   const { one, fields } = FORMS[table];
   const courses = useApi(table === 'offers' ? '/admin/courses' : null);
@@ -88,7 +103,7 @@ function Editor({ table, row, extra, onClose }) {
       )}
       {fields.map(([key, label, type = 'text', hint]) => (type === 'checkbox' ? (
         <label key={key} className="check"><input type="checkbox" name={key} value="1" defaultChecked={row.id ? !!row[key] : key === 'published'} /> {label}</label>
-      ) : type === 'course' ? (
+      ) : type === 'days' ? <DaysField key={key} label={label} name={key} value={row[key]} /> : type === 'course' ? (
         <label key={key} className="field"><span>{label}</span>
           {courses.data && (
             <select name={key} required defaultValue={row[key] ?? ''}>
@@ -101,7 +116,7 @@ function Editor({ table, row, extra, onClose }) {
         <Field key={key} label={label} name={key} hint={hint} defaultValue={type === 'datetime-local' && row[key] ? toBd(row[key]) : row[key] ?? ''}
           {...(type === 'area' ? { area: true } : { type })}
           {...(type === 'number' ? { min: 0, step: key === 'rating' ? 0.1 : 1 } : {})}
-          required={key === fields[0][0] || key === 'price' || key === 'ends_at' || key === 'starts_on' || key === 'meaning'} />
+          required={key === fields[0][0] || key === 'price' || key === 'ends_at' || key === 'starts_on' || key === 'class_time' || key === 'class_minutes' || key === 'meaning'} />
       )))}
       <Result form={f} />
       <div className="actions">
@@ -112,12 +127,71 @@ function Editor({ table, row, extra, onClose }) {
   );
 }
 
+const clock = (ms) => `${plainDay(toBd(ms).slice(0, 10))}, ${toBd(ms).slice(11)}`;
+
+/** The students of one batch, the device each of them uses, and whether the Zoom links are personal. */
+function ClassList({ id, onClose }) {
+  const { data, error, reload } = useApi(`/admin/batches/${id}/class`);
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = async (...call) => {
+    setBusy(true);
+    try { await api(...call); setProblem(''); } catch (e) { setProblem(e.message); }
+    setBusy(false);
+    reload();
+  };
+  const back = <button type="button" className="btn line" onClick={onClose}>Back to batches</button>;
+  if (error) return <>{back}<Problem error={error} /></>;
+  if (!data) return <Loading />;
+  const { batch: b, zoom, students } = data;
+  return (
+    <>
+      {back}
+      <h2>{b.name}: students and devices</h2>
+      {problem && <p className="note bad" role="alert">{problem}</p>}
+      {!b.join_url ? <p className="note bad">This batch has no class link yet. Press Edit to add it.</p>
+        : !zoom.connected ? <p className="note bad">Zoom is not connected, so everyone in this batch gets the same Zoom link and could share it. Add the three ZOOM_ keys to the website's .env file.</p>
+          : !zoom.meeting ? <p className="note bad">This is not a Zoom meeting link, so students cannot get personal links.</p>
+            : zoom.problem ? (
+              <div className="note bad">
+                <p>Students cannot join yet. {zoom.problem}</p>
+                <div className="row-actions"><button type="button" disabled={busy} onClick={() => run(`/admin/batches/${id}/zoom`, 'POST')}>Set up this Zoom meeting</button></div>
+              </div>
+            ) : <p className="note good">Personal Zoom links are on. Each student gets their own link.</p>}
+      <div className="row-actions">
+        <span>{data.open ? 'The Join button is open now.' : 'The Join button is closed now. It opens 15 minutes before class.'}</span>
+        {data.openedByHand ? <button type="button" disabled={busy} onClick={() => run(`/admin/batches/${id}/open`, 'POST', { open: false })}>Stop the extra class</button>
+          : !data.open && <button type="button" disabled={busy} onClick={() => run(`/admin/batches/${id}/open`, 'POST', { open: true })}>Open for 3 hours (extra class)</button>}
+      </div>
+      {!students.length ? <p className="state">No students in this batch yet.</p> : (
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th>Student</th><th>Class device</th><th>Last joined</th><th>Tries from another device</th></tr></thead>
+            <tbody>{students.map((s) => (
+              <tr key={s.id}>
+                <td><b>{s.name}</b><small>{s.phone}</small></td>
+                <td>{s.device ? (
+                  <div className="row-actions">{s.device}<button type="button" disabled={busy} onClick={() => window.confirm(`Reset the device of ${s.name}? The next device they join with becomes their class device.`) && run(`/admin/students/${s.id}/device`, 'DELETE')}>Reset</button></div>
+                ) : 'Not joined yet'}</td>
+                <td>{s.last_join ? clock(s.last_join) : '-'}</td>
+                <td>{s.blocked || '-'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
 function Manager({ table, course }) {
   const { data, error, reload } = useApi(`/admin/${table}${course ? `?course_id=${course.id}` : ''}`);
   const [row, setRow] = useState(null);
   const [inside, setInside] = useState(null); // { of: course, table: 'batches' or 'lessons' }
   const [problem, setProblem] = useState('');
+  const [listed, setListed] = useState(null); // the batch whose students are shown
   const { one, title, sub, link } = FORMS[table];
+  if (listed) return <ClassList id={listed} onClose={() => { setListed(null); reload(); }} />;
   if (inside) {
     return (
       <>
@@ -146,6 +220,7 @@ function Manager({ table, course }) {
           <li key={r.id}>
             <div><b>{title(r)}</b><small>{sub(r)}</small></div>
             {link && <a href={link(r)} target="_blank" rel="noreferrer">Open page</a>}
+            {table === 'batches' && <button type="button" onClick={() => setListed(r.id)}>Students</button>}
             {table === 'courses' && (
               <>
                 <a href={`/courses/${r.slug}`} target="_blank" rel="noreferrer">Open page</a>

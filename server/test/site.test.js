@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { openDb } from '../db.js';
 import { createApp } from '../app.js';
 import { seed } from '../seed.js';
+import { classState, scheduleText } from '../classTime.js';
 
 const env = {
   NODE_ENV: 'test', JWT_SECRET: 'x'.repeat(40), ADMIN_EMAIL: 'boss@example.com',
@@ -66,7 +67,7 @@ test('a batch shows its seats, keeps its class links private and follows the ord
   const admin = client();
   await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
   const { data: course } = await admin('POST', '/admin/courses', { title: 'Live Course', price: 900, published: true, outcomes: 'One\nTwo' });
-  const batch = { course_id: course.id, name: 'Batch 1', starts_on: '2099-01-05', schedule: 'Sat, 9 PM', seats: 1, published: true,
+  const batch = { course_id: course.id, name: 'Batch 1', starts_on: '2099-01-05', class_days: '1,6', class_time: '21:00', class_minutes: 90, seats: 1, published: true,
     join_url: 'https://zoom.example.com/secret', lms_url: 'https://learn.example.com/secret' };
   const { data: b } = await admin('POST', '/admin/batches', batch);
   await admin('POST', '/admin/batches', { ...batch, name: 'Old', starts_on: '2020-01-05' });
@@ -77,7 +78,7 @@ test('a batch shows its seats, keeps its class links private and follows the ord
   const s = await student('batch@example.com');
   let page = (await s('GET', '/courses/live-course')).data;
   assert.equal(page.outcomes, 'One\nTwo');
-  assert.deepEqual(page.batches, [{ id: b.id, name: 'Batch 1', starts_on: '2099-01-05', schedule: 'Sat, 9 PM', seats_left: 1 }]);
+  assert.deepEqual(page.batches, [{ id: b.id, name: 'Batch 1', starts_on: '2099-01-05', schedule: 'Sat, Mon, 9:00 PM to 10:30 PM', seats_left: 1 }]);
 
   const order = await s('POST', '/orders', pay(course.id, 'BATCH12345', { batch_id: b.id }));
   assert.equal(order.status, 201);
@@ -86,8 +87,9 @@ test('a batch shows its seats, keeps its class links private and follows the ord
   assert.equal(JSON.stringify(page).includes('secret'), false); // not before the payment is approved
 
   await admin('PUT', `/admin/orders/${order.data.id}`, { status: 'approved' });
-  assert.equal((await s('GET', '/courses/live-course')).data.myBatch.join_url, batch.join_url);
-  assert.equal((await s('GET', '/my/orders')).data[0].schedule, 'Sat, 9 PM');
+  const mine = (await s('GET', '/courses/live-course')).data.myBatch;
+  assert.deepEqual([mine.lms_url, mine.hasLink, mine.open, mine.device, 'join_url' in mine], [batch.lms_url, true, false, 'none', false]);
+  assert.equal((await s('GET', '/my/orders')).data[0].schedule, 'Sat, Mon, 9:00 PM to 10:30 PM');
   assert.equal(JSON.stringify((await client()('GET', '/courses/live-course')).data).includes('secret'), false);
   assert.equal((await admin('DELETE', `/admin/batches/${b.id}`)).status, 409);
 
@@ -185,7 +187,7 @@ test('accounts and payments reach the CRM, even if it was down', async (t) => {
 
   // The CRM knows what someone wants before they pay, and which batch they are in
   assert.deepEqual(got[0].interests[0], { course: (await student('GET', '/courses')).data[1].title, batch: '' });
-  const batch = async (course_id, name) => (await boss('POST', '/admin/batches', { course_id, name, starts_on: '2099-03-01', published: true })).data.id;
+  const batch = async (course_id, name) => (await boss('POST', '/admin/batches', { course_id, name, starts_on: '2099-03-01', class_days: '1', class_time: '20:00', class_minutes: 60, published: true })).data.id;
   const first = await batch(2, 'Evening');
   assert.equal((await as()('POST', '/interest', { course_id: 2 })).status, 401);
   await student('POST', '/interest', { course_id: 2, batch_id: first });
@@ -321,4 +323,138 @@ test('webinars come from the CRM, and the last list is kept when it is down', as
   up = false;
   t.mock.timers.tick(61_000);
   assert.equal((await (await get()).json()).webinars.length, 1);
+});
+
+// ---- Live classes ----
+/** A browser that keeps every cookie. */
+function browser(at, agent = 'Mozilla/5.0 (Linux; Android 14) Chrome/140.0 Mobile Safari/537.36') {
+  const jar = {};
+  return async (method, url, body) => {
+    const res = await fetch(`${at}/api${url}`, {
+      method, headers: { 'Content-Type': 'application/json', 'User-Agent': agent, cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ') }, body: body && JSON.stringify(body),
+    });
+    for (const line of res.headers.getSetCookie()) { const [k, ...v] = line.split(';')[0].split('='); jar[k] = v.join('='); }
+    return { status: res.status, data: await res.json() };
+  };
+}
+const listen = async (handler) => {
+  const s = http.createServer(handler).listen(0);
+  await new Promise((r) => s.once('listening', r));
+  test.after(() => { s.closeAllConnections(); s.close(); });
+  return `http://localhost:${s.address().port}`;
+};
+
+test('class times open and close the Join button in Bangladesh time', () => {
+  const b = { starts_on: '2027-01-09', class_days: '6,1,3', class_time: '21:00', class_minutes: 90, opened_until: 0 };
+  const at = (t) => classState(b, Date.parse(`${t}+06:00`));
+  assert.equal(scheduleText(b), 'Sat, Mon, Wed, 9:00 PM to 10:30 PM');
+  assert.deepEqual(at('2027-01-09T20:44:00'), { open: false, opensIn: 60_000 });
+  assert.equal(at('2027-01-09T20:45:00').open, true);
+  assert.equal(at('2027-01-09T22:29:00').open, true);
+  assert.equal(at('2027-01-09T22:30:00').open, false);
+  assert.equal(at('2027-01-10T21:00:00').open, false); // Sunday
+  assert.equal(at('2027-01-06T21:00:00').open, false); // before the batch starts
+  const late = { ...b, class_time: '23:30' };
+  assert.equal(classState(late, Date.parse('2027-01-10T00:30:00+06:00')).open, true); // after midnight
+  assert.equal(classState({ ...b, opened_until: 2 }, 1).open, true);
+});
+
+test('only a student of the batch joins, on one device, with a personal Zoom link', async () => {
+  const sms = [];
+  const crmAt = await listen(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    if (req.url.endsWith('/reset-sms')) sms.push(JSON.parse(raw));
+    res.setHeader('Content-Type', 'application/json'); res.end('{"ok":true}');
+  });
+  const zoomCalls = [];
+  const settings = { approval_type: 2 };
+  let zoomDown = false;
+  const zoomAt = await listen(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    const body = raw && req.url.startsWith('/v2') ? JSON.parse(raw) : null;
+    zoomCalls.push([req.method, req.url.split('?')[0], body]);
+    const send = (code, data) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(data && JSON.stringify(data)); };
+    if (zoomDown) return send(500, { message: 'down' });
+    if (req.url.startsWith('/oauth')) return send(200, { access_token: 't', expires_in: 3600 });
+    if (req.method === 'PATCH') { Object.assign(settings, body.settings); return send(204); }
+    if (req.method === 'PUT') return send(204);
+    if (req.url.endsWith('/registrants')) return send(201, { registrant_id: `r-${body.email}`, join_url: `https://zoom.us/w/99988877766?tk=${body.email}` });
+    return send(200, { type: 8, settings });
+  });
+  const live = createApp(db, { ...env, CRM_URL: crmAt, CRM_SYNC_KEY: 'k'.repeat(40), ZOOM_ACCOUNT_ID: 'a', ZOOM_CLIENT_ID: 'b', ZOOM_CLIENT_SECRET: 'c', ZOOM_TEST_URL: zoomAt });
+  const at = await listen(live);
+
+  const admin = browser(at);
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const { data: course } = await admin('POST', '/admin/courses', { title: 'Zoom Course', price: 900, published: true });
+  const { data: b } = await admin('POST', '/admin/batches', { course_id: course.id, name: 'Batch Z', starts_on: '2099-01-05', class_days: '1', class_time: '21:00', class_minutes: 90, seats: 30,
+    join_url: 'https://us05web.zoom.us/j/99988877766?pwd=shared', published: true });
+  const joinSome = async (mail, trx) => {
+    const phone = browser(at);
+    assert.equal((await phone('POST', '/register', { name: 'Rahim Uddin', email: mail, phone: '01711111111', password: 'password123' })).status, 201);
+    const order = await phone('POST', '/orders', pay(course.id, trx, { batch_id: b.id }));
+    return { phone, order: order.data.id };
+  };
+  const join = (who) => who('POST', '/class/join', { course_id: course.id });
+  const { phone, order } = await joinSome('zoom1@example.com', 'ZOOM000001');
+
+  assert.equal((await join(browser(at))).status, 401);
+  assert.equal((await join(phone)).status, 403); // not approved yet
+  await admin('PUT', `/admin/orders/${order}`, { status: 'approved' });
+  assert.equal((await join(phone)).status, 409); // no class now
+  assert.equal((await phone('POST', `/admin/batches/${b.id}/open`, { open: true })).status, 403);
+  await admin('POST', `/admin/batches/${b.id}/open`, { open: true });
+
+  // Without registration in Zoom nobody gets the shared link instead
+  assert.equal((await join(phone)).status, 502);
+  assert.match((await admin('GET', `/admin/batches/${b.id}/class`)).data.zoom.problem, /not on/);
+  assert.equal((await admin('POST', `/admin/batches/${b.id}/zoom`)).status, 200);
+  assert.deepEqual([settings.approval_type, settings.allow_multiple_devices, settings.registrants_confirmation_email], [1, false, false]);
+  const [first, twice] = await Promise.all([join(phone), join(phone)]);
+  assert.equal(first.data.url, 'https://zoom.us/w/99988877766?tk=zoom1@example.com');
+  assert.equal(twice.data.url, first.data.url);
+  assert.equal(zoomCalls.filter(([m, u]) => m === 'POST' && u.endsWith('/registrants')).length, 1);
+  assert.equal(JSON.stringify((await phone('GET', '/courses/zoom-course')).data).includes('zoom.us'), false);
+
+  // A friend with the password, on another device
+  const friend = browser(at, 'Mozilla/5.0 (Windows NT 10.0) Firefox/140.0');
+  await friend('POST', '/login', { email: 'zoom1@example.com', password: 'password123' });
+  assert.equal((await join(friend)).status, 423);
+  const seen = (await friend('GET', '/courses/zoom-course')).data.myBatch;
+  assert.deepEqual([seen.device, seen.deviceName], ['other', 'Chrome on Android']);
+  assert.equal((await friend('POST', '/class/device', { code: '000000' })).status, 400);
+
+  // The SMS code moves the class, and the old device stops
+  assert.equal((await friend('POST', '/class/device/code', { course_id: course.id })).status, 200);
+  assert.equal((await friend('POST', '/class/device/code', { course_id: course.id })).status, 429);
+  assert.equal(sms.at(-1).purpose, 'device');
+  assert.equal((await friend('POST', '/class/device', { code: sms.at(-1).code })).status, 200);
+  assert.equal((await friend('POST', '/class/device', { code: sms.at(-1).code })).status, 400); // once
+  assert.equal((await join(friend)).status, 200);
+  assert.equal((await join(phone)).status, 423);
+  await db.run('UPDATE student_devices SET moves = 2');
+  assert.equal((await phone('POST', '/class/device/code', { course_id: course.id })).status, 403);
+
+  const list = (await admin('GET', `/admin/batches/${b.id}/class`)).data;
+  assert.equal(list.zoom.problem, '');
+  assert.deepEqual([list.students.length, list.students[0].device, list.students[0].blocked], [1, 'Firefox on Windows', 5]);
+  assert.equal((await phone('DELETE', `/admin/students/${list.students[0].id}/device`)).status, 403);
+  await admin('DELETE', `/admin/students/${list.students[0].id}/device`);
+  assert.equal((await join(phone)).status, 200);
+
+  // Zoom has a problem: a new student does not get the shared link
+  const other = await joinSome('zoom2@example.com', 'ZOOM000002');
+  await admin('PUT', `/admin/orders/${other.order}`, { status: 'approved' });
+  zoomDown = true;
+  const failed = await join(other.phone);
+  assert.equal(failed.status, 502);
+  assert.match(failed.data.error, /^Zoom did not answer/);
+  assert.equal(JSON.stringify(failed.data).includes('zoom.us'), false);
+  zoomDown = false;
+
+  // Taking the course away also cancels the link in Zoom
+  await admin('PUT', `/admin/orders/${order}`, { status: 'rejected' });
+  for (let i = 0; i < 40 && !zoomCalls.some(([, , x]) => x?.action === 'cancel'); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(zoomCalls.some(([, , x]) => x?.action === 'cancel' && x.registrants[0].email === 'zoom1@example.com'));
+  assert.equal((await join(phone)).status, 403);
 });

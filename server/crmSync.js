@@ -78,10 +78,10 @@ export function createCrmSync(db, env, crmUrl) {
   return {
     flush,
     /** The CRM has the SMS gateway. On this computer it only pretends, so the code is written here instead. */
-    async sendResetCode(phone, code) {
+    async sendResetCode(phone, code, purpose = 'password') {
       if (!key) throw new Error('CRM_SYNC_KEY is not set, so no SMS can be sent');
-      const { simulated } = await post('/reset-sms', { phone, code });
-      if (simulated && env.NODE_ENV !== 'production') console.log(`Password code for ${phone}: ${code}`);
+      const { simulated } = await post('/reset-sms', { phone, code, purpose });
+      if (simulated && env.NODE_ENV !== 'production') console.log(`Code for ${phone} (${purpose}): ${code}`);
     },
     /** Never fails and never waits for the CRM, so a CRM problem cannot stop a student. */
     async changed(userId, ad = '') {

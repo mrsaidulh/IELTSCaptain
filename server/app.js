@@ -7,7 +7,10 @@ import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { createCrmSync } from './crmSync.js';
+import { classState, scheduleText } from './classTime.js';
+import { createDevices, deviceName } from './devices.js';
 import { createPasswordReset } from './passwordReset.js';
+import { createZoom, meetingId } from './zoom.js';
 import { isDuplicate, isInUse } from './db.js';
 import { EDITABLE, HttpError, email, fail, newPassword, phone, readRow, text } from './validate.js';
 
@@ -23,6 +26,7 @@ export function createApp(db, env) {
   const crm = (env.CRM_URL || 'https://crm.ieltscaptain.com').replace(/\/+$/, '');
   const crmSync = createCrmSync(db, env, crm);
   const passwordReset = createPasswordReset(db, env, crmSync.sendResetCode);
+  const zoom = createZoom(db, env);
   const app = express();
   app.set('trust proxy', Number(env.TRUST_PROXY || 0));
   app.use(helmet({
@@ -48,6 +52,7 @@ export function createApp(db, env) {
   const formLimit = limit(10);
 
   const cookie = { httpOnly: true, sameSite: 'lax', secure: prod, path: '/' };
+  const devices = createDevices(db, env, cookie, crmSync.sendResetCode);
   const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role });
   const signIn = (res, user) => {
     const token = jwt.sign({ sub: String(user.id) }, env.JWT_SECRET, { expiresIn: WEEK });
@@ -178,6 +183,49 @@ export function createApp(db, env) {
     return rows.map(({ seats, taken, ...b }) => ({ ...b, seats_left: seats ? Math.max(0, seats - taken) : null }));
   };
 
+  // ---- Live classes: only for students of the batch, on their one device ----
+  const batchOf = (user, courseId) => db.get(`SELECT b.* FROM orders o JOIN batches b ON b.id = o.batch_id
+    WHERE o.user_id = ? AND o.course_id = ? AND o.status = 'approved' ORDER BY o.id DESC`, [user.id, courseId]);
+  // The page never gets the live link itself, only whether there is one.
+  const myBatch = async (req, courseId) => {
+    const b = req.user && await batchOf(req.user, courseId);
+    if (!b) return null;
+    const { name, starts_on, schedule, note, lms_url } = b;
+    return { name, starts_on, schedule, note, lms_url, hasLink: !!b.join_url, ...classState(b), ...await devices.state(req) };
+  };
+  const logJoin = (req, b, allowed) => db.run('INSERT INTO class_joins (user_id, batch_id, device, allowed, created_at) VALUES (?, ?, ?, ?, ?)',
+    [req.user.id, b.id, deviceName(req.headers['user-agent']), allowed ? 1 : 0, Date.now()]);
+  app.post('/api/class/join', needUser, limit(60), async (req, res) => {
+    const b = await batchOf(req.user, Number(req.body.course_id) || 0);
+    if (!b) fail(403, 'This class is only for students of the batch.');
+    if (!b.join_url) fail(409, 'The class link is not ready yet. Please contact us.');
+    if (!classState(b).open) fail(409, 'The class is not open yet.');
+    const allowed = await devices.allow(req, res);
+    await logJoin(req, b, allowed);
+    if (!allowed) fail(423, 'This is not your class device.');
+    const meeting = zoom.connected && meetingId(b.join_url);
+    let url = b.join_url;
+    if (meeting) {
+      try { url = await zoom.linkFor(req.user, meeting); } catch (e) {
+        // Not the shared link instead: that would let anyone in whenever Zoom has a problem.
+        console.error(`No Zoom link for student ${req.user.id}:`, e.message);
+        fail(502, 'Zoom did not answer. Please try again in a minute, or contact us.');
+      }
+    }
+    res.json({ url });
+  });
+  app.post('/api/class/device/code', needUser, authLimit, async (req, res) => {
+    const b = await batchOf(req.user, Number(req.body.course_id) || 0);
+    if (!b) fail(403, 'This class is only for students of the batch.');
+    await logJoin(req, b, false);
+    await devices.sendCode(req.user);
+    res.json({ ok: true });
+  });
+  app.post('/api/class/device', needUser, authLimit, async (req, res) => {
+    await devices.move(req, res, String(req.body.code ?? '').replace(/\s/g, ''));
+    res.json({ ok: true });
+  });
+
   app.get('/api/courses/:slug', async (req, res) => {
     const course = await db.get('SELECT * FROM courses WHERE slug = ?', [req.params.slug]);
     const owned = course ? await hasCourse(req.user, course.id) : false;
@@ -192,10 +240,7 @@ export function createApp(db, env) {
       owned,
       orderStatus: order?.status || null,
       batches: await openBatches(course.id),
-      // The class links are only for students whose payment is approved.
-      myBatch: (req.user && await db.get(`SELECT b.name, b.starts_on, b.schedule, b.note, b.join_url, b.lms_url
-        FROM orders o JOIN batches b ON b.id = o.batch_id
-        WHERE o.user_id = ? AND o.course_id = ? AND o.status = 'approved' ORDER BY o.id DESC`, [req.user.id, course.id])) || null,
+      myBatch: await myBatch(req, course.id),
       // Paid material never leaves the server unless this person may see it.
       lessons: lessons.map((l) => {
         const open = owned || !!l.is_preview;
@@ -322,6 +367,7 @@ export function createApp(db, env) {
     const batch = Number(req.body.batch_id) || 0;
     if (batch && !(await db.get('SELECT id FROM batches WHERE id = ? AND course_id = ?', [batch, order.course_id]))) fail(400, 'That batch belongs to another course.');
     await db.run('UPDATE orders SET batch_id = ? WHERE id = ?', [batch, order.id]);
+    zoom.tidy(order.user_id).catch((e) => console.error('Zoom:', e.message));
     await crmSync.changed(order.user_id);
     res.json({ ok: true });
   });
@@ -331,6 +377,7 @@ export function createApp(db, env) {
     const order = await db.get('SELECT user_id FROM orders WHERE id = ?', [id]);
     if (!order) fail(404, 'Order not found.');
     await db.run('UPDATE orders SET status = ? WHERE id = ?', [req.body.status, id]);
+    zoom.tidy(order.user_id).catch((e) => console.error('Zoom:', e.message));
     await crmSync.changed(order.user_id);
     res.json({ ok: true });
   });
@@ -344,8 +391,41 @@ export function createApp(db, env) {
   admin.get('/messages', async (req, res) => res.json(await db.all('SELECT * FROM messages ORDER BY id DESC')));
   admin.get('/subscribers', async (req, res) => res.json(await db.all('SELECT * FROM subscribers ORDER BY id DESC')));
 
+  // Who is in a batch, with which device, and when they came
+  const findBatch = async (req) => await db.get('SELECT * FROM batches WHERE id = ?', [Number(req.params.id) || 0]) || fail(404, 'Batch not found.');
+  admin.get('/batches/:id/class', async (req, res) => {
+    const b = await findBatch(req);
+    res.json({
+      batch: b, ...classState(b), openedByHand: b.opened_until > Date.now(), zoom: await zoom.check(b.join_url),
+      students: await db.all(`SELECT u.id, u.name, u.phone, d.name AS device,
+          (SELECT MAX(j.created_at) FROM class_joins j WHERE j.user_id = u.id AND j.batch_id = ? AND j.allowed = 1) AS last_join,
+          (SELECT COUNT(*) FROM class_joins j WHERE j.user_id = u.id AND j.batch_id = ? AND j.allowed = 0) AS blocked
+        FROM users u LEFT JOIN student_devices d ON d.user_id = u.id
+        WHERE u.id IN (SELECT o.user_id FROM orders o WHERE o.batch_id = ? AND o.status = 'approved') ORDER BY u.name, u.id`, [b.id, b.id, b.id]),
+    });
+  });
+  admin.post('/batches/:id/open', async (req, res) => {
+    const b = await findBatch(req);
+    await db.run('UPDATE batches SET opened_until = ? WHERE id = ?', [req.body.open ? Date.now() + 3 * 3600_000 : 0, b.id]);
+    res.json({ ok: true });
+  });
+  admin.post('/batches/:id/zoom', async (req, res) => {
+    const b = await findBatch(req);
+    if (!zoom.connected || !meetingId(b.join_url)) fail(400, 'Add the Zoom keys and a Zoom meeting link first.');
+    const problem = await zoom.prepare(b.join_url).catch((e) => e.message);
+    if (problem) fail(502, problem);
+    res.json({ ok: true });
+  });
+  admin.delete('/students/:id/device', async (req, res) => { await devices.reset(Number(req.params.id) || 0); res.json({ ok: true }); });
+
   for (const [table, fields] of Object.entries(EDITABLE)) {
     const cols = fields.map(([c]) => c);
+    // The class times in words are always written from the days and the time, so they cannot disagree.
+    const describe = async (id, values) => {
+      if (table !== 'batches') return;
+      const b = Object.fromEntries(cols.map((c, i) => [c, values[i]]));
+      await db.run('UPDATE batches SET schedule = ? WHERE id = ?', [scheduleText(b), id]);
+    };
     const save = async (sql, params) => {
       try {
         return await db.run(sql, params);
@@ -362,12 +442,16 @@ export function createApp(db, env) {
       else res.json(await db.all(`SELECT * FROM ${table} ORDER BY id DESC`));
     });
     admin.post(`/${table}`, async (req, res) => {
-      const r = await save(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, readRow(table, req.body));
+      const values = readRow(table, req.body);
+      const r = await save(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, values);
+      await describe(r.id, values);
       res.status(201).json({ id: r.id });
     });
     admin.put(`/${table}/:id`, async (req, res) => {
-      await save(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`,
-        [...readRow(table, req.body), Number(req.params.id) || 0]);
+      const values = readRow(table, req.body);
+      const id = Number(req.params.id) || 0;
+      await save(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...values, id]);
+      await describe(id, values);
       res.json({ ok: true });
     });
     admin.delete(`/${table}/:id`, async (req, res) => {
@@ -401,8 +485,8 @@ export function createApp(db, env) {
     const status = err.status || 500;
     if (status >= 500) console.error(err);
     let message = 'Invalid request.';
-    if (status >= 500) message = 'Something went wrong. Please try again.';
-    else if (err instanceof HttpError) message = err.message;
+    if (err instanceof HttpError) message = err.message; // written for the visitor
+    else if (status >= 500) message = 'Something went wrong. Please try again.';
     res.status(status).json({ error: message });
   });
   return app;

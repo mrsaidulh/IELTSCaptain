@@ -6,7 +6,7 @@ import { FaCalendarDays, FaCheck, FaChevronDown, FaCirclePlay, FaClipboardCheck,
 import { api, money, plainDay, useApi } from '../api.js';
 import { site } from '../site.js';
 import { useUser } from '../user.js';
-import { Loading, Problem, Rating } from '../ui.jsx';
+import { Field, Loading, Problem, Rating, Result, useForm } from '../ui.jsx';
 
 const lines = (text) => (text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 // Blocks are separated by an empty line. The first line of a block is its title.
@@ -64,8 +64,64 @@ function Plan({ text }) {
   );
 }
 
+/** On a device that is not the student's class device: an SMS code moves the class here. */
+function MoveDevice({ deviceName, courseId, onChange }) {
+  const [sent, setSent] = useState(false);
+  const ask = useForm(async () => { await api('/class/device/code', 'POST', { course_id: courseId }); setSent(true); });
+  const move = useForm(async (v) => { await api('/class/device', 'POST', v); onChange(); });
+  return (
+    <div className="move-device">
+      <p><b>This is not your class device.</b> You join classes with {deviceName || 'another device'}. Please open this page there.</p>
+      {sent ? (
+        <form onSubmit={move.onSubmit}>
+          <Field label="Code from the SMS" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength="6" required />
+          <Result form={move} />
+          <button className="btn red" disabled={move.busy}>Use this device</button>
+        </form>
+      ) : (
+        <form onSubmit={ask.onSubmit}>
+          <p>New phone or computer? We can send a code to your mobile number. Your old device will then stop working for classes. You can do this 2 times a month.</p>
+          <Result form={ask} />
+          <button className="btn line" disabled={ask.busy}>Send me a code</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** The link is asked for at the moment of joining, so the page itself never holds it. */
+function JoinClass({ batch, courseId, onChange }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  // The class can open while the page is on the screen
+  useEffect(() => {
+    if (batch.open) return undefined;
+    const timer = setInterval(onChange, 60_000);
+    return () => clearInterval(timer);
+  }, [batch.open, onChange]);
+  const join = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      window.location.assign((await api('/class/join', 'POST', { course_id: courseId })).url);
+    } catch (e) {
+      if (e.status === 423) onChange(); // shows how to move to this device
+      else setError(e.message);
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      {batch.device === 'none' && <p className="note warn">You can join classes with one device only. The first device and browser you join with becomes your class device, so please use the one you will always use.</p>}
+      <button type="button" className="btn red" disabled={busy || !batch.open} onClick={join}><FaVideo aria-hidden="true" />Join live class</button>
+      {!batch.open && <p>This button opens 15 minutes before each class.</p>}
+      {error && <p className="note bad" role="alert">{error}</p>}
+    </>
+  );
+}
+
 /** The student's own class: when it is and the two buttons they need. */
-function MyClass({ batch }) {
+function MyClass({ batch, courseId, onChange }) {
   return (
     <section className="my-class">
       <h2>Your class</h2>
@@ -73,11 +129,10 @@ function MyClass({ batch }) {
         <>
           <p><b>{batch.name}</b> starts on {plainDay(batch.starts_on)}.{batch.schedule && ` Classes: ${batch.schedule}.`}</p>
           {batch.note && <p className="prose">{batch.note}</p>}
-          <div className="actions">
-            {batch.join_url && <a href={batch.join_url} target="_blank" rel="noreferrer" className="btn red"><FaVideo aria-hidden="true" />Join live class</a>}
-            {batch.lms_url && <a href={batch.lms_url} target="_blank" rel="noreferrer" className="btn line"><FaClipboardCheck aria-hidden="true" />Exercises and tests</a>}
-          </div>
-          {!batch.join_url && <p>The class link will be here before the first class.</p>}
+          {!batch.hasLink ? <p>The class link will be here before the first class.</p>
+            : batch.device === 'other' ? <MoveDevice deviceName={batch.deviceName} courseId={courseId} onChange={onChange} />
+              : <JoinClass batch={batch} courseId={courseId} onChange={onChange} />}
+          {batch.lms_url && <p><a href={batch.lms_url} target="_blank" rel="noreferrer" className="btn line"><FaClipboardCheck aria-hidden="true" />Exercises and tests</a></p>}
         </>
       ) : <p>You have joined this course. Your batch and class link will be here soon.</p>}
     </section>
@@ -202,14 +257,14 @@ export default function Course() {
           {intro ? <Video src={intro} title={`About ${c.title}`} /> : c.image && <img src={c.image} alt="" />}
           <div>
             {student ? <p><b>You are in this course.</b></p> : <Buy c={c} batch={batch} onPick={setPicked} />}
-            {isAdmin && <p className="note good">You see this as the admin. Visitors see a lock on the materials. Students who paid see their class links at the top.</p>}
+            {isAdmin && <p className="note good">You see this as the admin. Visitors see a lock on the materials. Students who paid see the Join live class button at the top.</p>}
             {includes.length > 0 && <><h2>This course includes</h2><Ticks items={includes} /></>}
           </div>
         </div>
       </aside>
 
       <div className="cp-main">
-        {student && <MyClass batch={c.myBatch} />}
+        {student && <MyClass batch={c.myBatch} courseId={c.id} onChange={reload} />}
         <Materials lessons={c.lessons} owned={c.owned} onChange={reload} />
         {outcomes.length > 0 && <section className="cp-learn"><h2>What you will learn</h2><Ticks items={outcomes} /></section>}
         <Plan text={c.syllabus} />

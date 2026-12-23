@@ -57,6 +57,23 @@ const schema = (id, suffix) => [
     join_url VARCHAR(500) NOT NULL DEFAULT '', lms_url VARCHAR(500) NOT NULL DEFAULT '',
     note VARCHAR(500) NOT NULL DEFAULT '', published INT NOT NULL DEFAULT 1,
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE)`,
+  // The one browser each student joins classes with, and how often they moved to another one
+  `CREATE TABLE IF NOT EXISTS student_devices (
+    user_id INT PRIMARY KEY, token_hash VARCHAR(64) NOT NULL, name VARCHAR(60) NOT NULL DEFAULT '',
+    moves INT NOT NULL DEFAULT 0, moves_since BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS device_codes (
+    user_id INT PRIMARY KEY, code_hash VARCHAR(64) NOT NULL, expires_at BIGINT NOT NULL,
+    tries INT NOT NULL DEFAULT 0, sent_at BIGINT NOT NULL, sent_count INT NOT NULL, first_at BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  // Every press of "Join live class". allowed is 0 when it came from another device.
+  `CREATE TABLE IF NOT EXISTS class_joins (
+    id ${id}, user_id INT NOT NULL, batch_id INT NOT NULL, device VARCHAR(60) NOT NULL, allowed INT NOT NULL, created_at BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS zoom_links (
+    user_id INT NOT NULL, meeting_id VARCHAR(20) NOT NULL, registrant_id VARCHAR(60) NOT NULL, join_url VARCHAR(1000) NOT NULL,
+    PRIMARY KEY (user_id, meeting_id), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
   // The courses someone started to join, paid or not
   `CREATE TABLE IF NOT EXISTS course_interests (
     user_id INT NOT NULL, course_id INT NOT NULL, batch_id INT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL,
@@ -80,6 +97,10 @@ const schema = (id, suffix) => [
 
 // Columns added after the first version. Databases made before that get them at the next start.
 const ADDED = [
+  ['batches', 'class_days', "VARCHAR(20) NOT NULL DEFAULT ''"],
+  ['batches', 'class_time', "VARCHAR(5) NOT NULL DEFAULT ''"],
+  ['batches', 'class_minutes', 'INT NOT NULL DEFAULT 0'],
+  ['batches', 'opened_until', 'BIGINT NOT NULL DEFAULT 0'],
   ['orders', 'batch_id', 'INT NOT NULL DEFAULT 0'],
   // The course page. TEXT cannot have a default in MySQL, so these start as NULL.
   ...['outcomes', 'includes', 'syllabus', 'requirements', 'audience', 'teacher_bio', 'faq'].map((c) => ['courses', c, 'TEXT']),

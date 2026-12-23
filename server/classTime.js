@@ -1,0 +1,30 @@
+// When a batch has class. Days are 0 (Sunday) to 6, times are Bangladesh time.
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const BD = 6 * 60 * MINUTE;
+const EARLY = 15 * MINUTE;
+const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const clock = (min) => `${Math.floor(min / 60) % 12 || 12}:${String(min % 60).padStart(2, '0')} ${Math.floor(min / 60) % 24 < 12 ? 'AM' : 'PM'}`;
+const days = (b) => (b.class_days || '').split(',').filter(Boolean).map(Number);
+
+/** "Sat, Mon, Wed, 9:00 PM to 10:30 PM", with the week starting on Saturday */
+export const scheduleText = (b) => [...days(b).sort((x, y) => (x + 1) % 7 - (y + 1) % 7).map((d) => NAMES[d]),
+  `${clock(minutes(b.class_time))} to ${clock(minutes(b.class_time) + b.class_minutes)}`].join(', ');
+
+/** Whether students can go in now, and if not, in how many milliseconds. */
+export function classState(b, now = Date.now()) {
+  if (b.opened_until > now) return { open: true, opensIn: 0 };
+  if (!days(b).length || !b.class_time) return { open: true, opensIn: 0 }; // no times saved, so nothing to wait for
+  // From yesterday, because a late class can end after midnight
+  const yesterday = Math.floor((now + BD) / DAY) * DAY - DAY;
+  const first = Math.max(yesterday, Date.parse(`${b.starts_on}T00:00:00Z`));
+  for (let day = first; day <= first + 8 * DAY; day += DAY) {
+    if (!days(b).includes(new Date(day).getUTCDay())) continue;
+    const start = day - BD + minutes(b.class_time) * MINUTE;
+    if (now >= start + b.class_minutes * MINUTE) continue;
+    return { open: now >= start - EARLY, opensIn: Math.max(0, start - EARLY - now) };
+  }
+  return { open: false, opensIn: null };
+}
