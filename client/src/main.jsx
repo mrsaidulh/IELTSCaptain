@@ -25,7 +25,7 @@ const Admin = lazy(() => import('./pages/Admin.jsx'));
 function Private({ admin, children }) {
   const { user } = useUser();
   const { pathname, search } = useLocation();
-  if (!user) return <Navigate to={/offer=|batch=/.test(search) ? '/register' : '/login'} replace state={{ from: pathname + search }} />;
+  if (!user) return <Navigate to="/login" replace state={{ from: pathname + search }} />;
   return admin && user.role !== 'admin' ? <Navigate to="/dashboard" replace /> : children;
 }
 
@@ -67,7 +67,7 @@ function App() {
                 <Route path="/login" element={<Auth key="login" mode="login" />} />
                 <Route path="/register" element={<Auth key="register" mode="register" />} />
                 <Route path="/forgot" element={<Forgot />} />
-                <Route path="/checkout/:slug" element={<Private><Checkout /></Private>} />
+                <Route path="/checkout/:slug" element={<Checkout />} />
                 <Route path="/dashboard" element={<Private><Dashboard /></Private>} />
                 <Route path="/admin" element={<Private admin><Admin /></Private>} />
                 <Route path="*" element={<NotFound />} />

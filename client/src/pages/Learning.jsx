@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { api, day, money, plainDay, useApi } from '../api.js';
 import { useUser } from '../user.js';
+import { AccountForm, ResetForm } from './Auth.jsx';
 import { CourseCard, Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
 
 const METHOD = { bkash: 'bKash', nagad: 'Nagad' };
@@ -23,27 +24,73 @@ export function Courses() {
   );
 }
 
-export function Checkout() {
+// The course someone is joining, and the webinar offer if they came from one.
+function useJoining() {
   const { slug } = useParams();
-  const { user } = useUser();
   const query = new URLSearchParams(useLocation().search);
   const offerSlug = query.get('offer');
   const offer = useApi(offerSlug && `/offers/${encodeURIComponent(offerSlug)}`);
   const course = useApi(`/courses/${slug}`);
+  // Not decided again while someone is paying: the hook only looks when the page opens.
+  const o = offer.data?.course.slug === slug && offer.data.ends_at > offer.data.now ? offer.data : null;
+  return { slug, offerSlug, o, course, batch: Number(query.get('batch')) || null, ready: course.data && (!offerSlug || offer.data || offer.error) };
+}
+
+/** Joining a course: first the account, then the payment, on the same page. */
+export function Checkout() {
+  const { user } = useUser();
+  return user ? <Payment key={user.id} /> : <Join />;
+}
+
+function Join() {
+  const { o, course, batch: wanted, ready } = useJoining();
+  const [has, setHas] = useState(false);
+  const [forgot, setForgot] = useState(false);
+  if (course.error) return <Problem error={course.error} />;
+  if (!ready) return <Loading />;
+  const c = course.data;
+  const batch = c.batches.find((b) => b.id === wanted);
+  const pick = (yes) => { setHas(yes); setForgot(false); };
+  return (
+    <>
+      <PageTitle sub="Step 1 of 2: your account. Step 2: payment.">Join {c.title}</PageTitle>
+      <div className="panel narrow">
+        <div className="summary">
+          <span>{c.title}{o && <small>Webinar price</small>}{batch && <small>Starts {plainDay(batch.starts_on)}</small>}</span><b>{money(o ? o.price : c.price)}</b>
+        </div>
+        <fieldset className="methods either">
+          <legend>Do you already have an account with us?</legend>
+          <label><input type="radio" name="has" checked={!has} onChange={() => pick(false)} /> No, I am new</label>
+          <label><input type="radio" name="has" checked={has} onChange={() => pick(true)} /> Yes, I have one</label>
+        </fieldset>
+        {!has ? <AccountForm key="register" mode="register" extra={{ course_id: c.id, batch_id: batch?.id }} />
+          : forgot ? <ResetForm><p className="switch"><button type="button" className="as-link" onClick={() => setForgot(false)}>Back to log in</button></p></ResetForm>
+            : <AccountForm key="login" mode="login"><p className="switch"><button type="button" className="as-link" onClick={() => setForgot(true)}>Forgot your password?</button></p></AccountForm>}
+      </div>
+    </>
+  );
+}
+
+function Payment() {
+  const { user } = useUser();
+  const { slug, offerSlug, o, course, batch: wanted, ready } = useJoining();
   const methods = useApi('/payment-methods');
   const [picked, setPicked] = useState(null);
-  const [batchId, setBatchId] = useState(Number(query.get('batch')) || null);
+  const [batchId, setBatchId] = useState(wanted);
   const c = course.data;
   const method = methods.data?.find((m) => m.id === picked) || methods.data?.[0];
-  // Decided once, when the page opens: the price must not change while someone is paying.
-  const o = offer.data?.course.slug === slug && offer.data.ends_at > offer.data.now ? offer.data : null;
   const price = o ? o.price : c?.price;
   const free = (c?.batches || []).filter((b) => b.seats_left !== 0);
   const batch = free.find((b) => b.id === batchId) || free[0];
   const f = useForm((v) => api('/orders', 'POST', { ...v, course_id: c.id, method: method.id, offer: o?.slug, batch_id: batch?.id }));
+  // The CRM hears which course someone wants before they pay, so they can be helped if they stop here.
+  const interested = c && !c.owned && c.orderStatus !== 'pending' ? c.id : null;
+  useEffect(() => {
+    if (interested) api('/interest', 'POST', { course_id: interested, batch_id: batch?.id }).catch(() => {});
+  }, [interested, batch?.id]);
   const error = course.error || methods.error;
   if (error) return <Problem error={error} />;
-  if (!c || !methods.data || (offerSlug && !offer.data && !offer.error)) return <Loading />;
+  if (!ready || !methods.data) return <Loading />;
 
   let body;
   if (f.done || c.orderStatus === 'pending') {

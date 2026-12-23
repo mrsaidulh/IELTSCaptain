@@ -57,6 +57,12 @@ const schema = (id, suffix) => [
     join_url VARCHAR(500) NOT NULL DEFAULT '', lms_url VARCHAR(500) NOT NULL DEFAULT '',
     note VARCHAR(500) NOT NULL DEFAULT '', published INT NOT NULL DEFAULT 1,
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE)`,
+  // The courses someone started to join, paid or not
+  `CREATE TABLE IF NOT EXISTS course_interests (
+    user_id INT NOT NULL, course_id INT NOT NULL, batch_id INT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL,
+    PRIMARY KEY (user_id, course_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE)`,
   // Webinar prices. ends_at is in milliseconds.
   `CREATE TABLE IF NOT EXISTS offers (
     id ${id}, slug VARCHAR(190) NOT NULL UNIQUE, title VARCHAR(190) NOT NULL,

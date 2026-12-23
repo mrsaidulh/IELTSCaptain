@@ -165,7 +165,7 @@ test('accounts and payments reach the CRM, even if it was down', async (t) => {
 
   const student = as();
   const boss = as();
-  assert.equal((await student('POST', '/register', { name: 'Sync', email: 'sync@example.com', phone: '01733000001', password: 'password123', ad: 'utm_source=facebook' })).status, 201);
+  assert.equal((await student('POST', '/register', { name: 'Sync', email: 'sync@example.com', phone: '01733000001', password: 'password123', ad: 'utm_source=facebook', course_id: 2 })).status, 201);
   await boss('POST', '/login', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
   assert.equal((await student('GET', '/admin/crm')).status, 403);
   await until(async () => (await boss('GET', '/admin/crm')).data.problem);
@@ -182,6 +182,22 @@ test('accounts and payments reach the CRM, even if it was down', async (t) => {
   assert.equal(got.at(-1).orders[0].amount, course.price);
   assert.ok(Math.abs(got.at(-1).orders[0].createdAt - Date.now()) < 60_000, 'times are UTC');
   await until(async () => (await boss('GET', '/admin/crm')).data.waiting === 0);
+
+  // The CRM knows what someone wants before they pay, and which batch they are in
+  assert.deepEqual(got[0].interests[0], { course: (await student('GET', '/courses')).data[1].title, batch: '' });
+  const batch = async (course_id, name) => (await boss('POST', '/admin/batches', { course_id, name, starts_on: '2099-03-01', published: true })).data.id;
+  const first = await batch(2, 'Evening');
+  assert.equal((await as()('POST', '/interest', { course_id: 2 })).status, 401);
+  await student('POST', '/interest', { course_id: 2, batch_id: first });
+  await until(() => got.at(-1).interests[0].batch === 'Evening (2099-03-01)');
+  const sent = got.length;
+  await student('POST', '/interest', { course_id: 2, batch_id: first });
+  await student('POST', '/interest', { course_id: 9999 });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(got.length, sent, 'the same news is not sent twice');
+  await boss('PUT', `/admin/orders/${order.data.id}/batch`, { batch_id: await batch(course.id, 'Morning') });
+  await until(() => got.at(-1).interests[1].batch === 'Morning (2099-03-01)');
+  for (const id of [1, 2]) for (const b of (await boss('GET', `/admin/batches?course_id=${id}`)).data) await boss('DELETE', `/admin/batches/${b.id}`);
 });
 
 test('a webinar offer gives its price until it ends, and only for its course', async (t) => {

@@ -101,6 +101,25 @@ export function createApp(db, env) {
   // ---- Accounts ----
   app.get('/api/me', (req, res) => res.json({ user: req.user ? publicUser(req.user) : null }));
 
+  /** Remembers which course and batch someone wants. True if that is news for the CRM. */
+  const saveInterest = async (userId, body) => {
+    const course = await db.get('SELECT id FROM courses WHERE id = ? AND published = 1', [Number(body.course_id) || 0]);
+    if (!course) return false;
+    const batch = (await db.get('SELECT id FROM batches WHERE id = ? AND course_id = ?', [Number(body.batch_id) || 0, course.id]))?.id || 0;
+    const old = await db.get('SELECT batch_id FROM course_interests WHERE user_id = ? AND course_id = ?', [userId, course.id]);
+    if (old?.batch_id === batch) return false;
+    if (old) await db.run('UPDATE course_interests SET batch_id = ? WHERE user_id = ? AND course_id = ?', [batch, userId, course.id]);
+    else {
+      try {
+        await db.run('INSERT INTO course_interests (user_id, course_id, batch_id, created_at) VALUES (?, ?, ?, ?)', [userId, course.id, batch, Date.now()]);
+      } catch (e) {
+        if (isDuplicate(e)) return false; // the page asked twice at the same moment
+        throw e;
+      }
+    }
+    return true;
+  };
+
   app.post('/api/register', authLimit, async (req, res) => {
     const name = text(req.body, 'name', { max: 120, label: 'Name' });
     const mail = email(req.body);
@@ -114,6 +133,7 @@ export function createApp(db, env) {
       if (isDuplicate(e)) fail(409, 'An account with this email already exists. Please log in.');
       throw e;
     }
+    await saveInterest(id, req.body);
     await crmSync.changed(id, req.body.ad);
     res.status(201);
     signIn(res, { id, name, email: mail, phone: tel, role: 'student' });
@@ -135,6 +155,11 @@ export function createApp(db, env) {
     const mail = email(req.body);
     const code = String(req.body.code ?? '').replace(/\s/g, '');
     signIn(res, await passwordReset.finish(mail, code, newPassword(req.body)));
+  });
+
+  app.post('/api/interest', needUser, limit(60), async (req, res) => {
+    if (req.user.role === 'student' && await saveInterest(req.user.id, req.body)) await crmSync.changed(req.user.id);
+    res.json({ ok: true });
   });
 
   app.post('/api/logout', (req, res) => res.clearCookie('session', cookie).json({ ok: true }));
@@ -257,6 +282,7 @@ export function createApp(db, env) {
       const { id } = await db.run(
         'INSERT INTO orders (user_id, course_id, amount, method, sender_number, trx_id, offer, batch_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [req.user.id, course.id, price, method, sender, trx, wanted, batch?.id || 0]);
+      await saveInterest(req.user.id, req.body);
       await crmSync.changed(req.user.id);
       res.status(201).json({ id, status: 'pending' });
     } catch (e) {
@@ -291,11 +317,12 @@ export function createApp(db, env) {
       JOIN users u ON u.id = o.user_id JOIN courses c ON c.id = o.course_id ORDER BY o.id DESC`));
   });
   admin.put('/orders/:id/batch', async (req, res) => {
-    const order = await db.get('SELECT id, course_id FROM orders WHERE id = ?', [Number(req.params.id) || 0]);
+    const order = await db.get('SELECT id, user_id, course_id FROM orders WHERE id = ?', [Number(req.params.id) || 0]);
     if (!order) fail(404, 'Order not found.');
     const batch = Number(req.body.batch_id) || 0;
     if (batch && !(await db.get('SELECT id FROM batches WHERE id = ? AND course_id = ?', [batch, order.course_id]))) fail(400, 'That batch belongs to another course.');
     await db.run('UPDATE orders SET batch_id = ? WHERE id = ?', [batch, order.id]);
+    await crmSync.changed(order.user_id);
     res.json({ ok: true });
   });
   admin.put('/orders/:id', async (req, res) => {

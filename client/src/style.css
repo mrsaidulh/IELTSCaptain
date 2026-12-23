@@ -200,6 +200,8 @@ section { position: relative; }
 .summary b { white-space: nowrap; color: var(--red); }
 .methods { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; padding: 0; border: 0; }
 .methods label { display: flex; align-items: center; gap: 10px; min-width: 130px; padding: 12px 16px; border: 1px solid #a8a4b5; border-radius: 8px; color: var(--ink); }
+.either { flex-wrap: nowrap; }
+.either label { flex: 1; min-width: 0; padding-inline: 12px; }
 .methods label:has(:checked) { border-color: var(--red); background: #fef1f3; }
 .steps { margin-bottom: 22px; padding: 16px 16px 16px 36px; border-radius: 10px; background: var(--grey); list-style: decimal; line-height: 1.9; }
 

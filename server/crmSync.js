@@ -27,9 +27,15 @@ export function createCrmSync(db, env, crmUrl) {
     if (!user) return;
     const orders = await db.all(`SELECT o.id, o.amount, o.method, o.trx_id, o.status, o.created_at, c.title
       FROM orders o JOIN courses c ON c.id = o.course_id WHERE o.user_id = ? ORDER BY o.id`, [userId]);
+    // With the batch of the payment if there is one, because the admin can change that
+    const interests = await db.all(`SELECT c.title, b.name, b.starts_on FROM course_interests i JOIN courses c ON c.id = i.course_id
+      LEFT JOIN batches b ON b.id = COALESCE((SELECT o.batch_id FROM orders o WHERE o.user_id = i.user_id AND o.course_id = i.course_id
+        AND o.status <> 'rejected' ORDER BY o.id DESC LIMIT 1), i.batch_id)
+      WHERE i.user_id = ? ORDER BY i.created_at, i.course_id`, [userId]);
     await post('/sync', {
       student: { id: user.id, name: user.name, email: user.email, phone: user.phone, createdAt: utc(user.created_at) },
       ad,
+      interests: interests.map((i) => ({ course: i.title, batch: i.name ? `${i.name} (${i.starts_on})` : '' })),
       orders: orders.map((o) => ({
         id: o.id, course: o.title, amount: o.amount, method: o.method, trxId: o.trx_id, status: o.status, createdAt: utc(o.created_at),
       })),
