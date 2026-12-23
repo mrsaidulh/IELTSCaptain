@@ -271,6 +271,155 @@ function CrmStatus() {
   );
 }
 
+// Where the SMS about a new payment goes
+function PaymentAlerts() {
+  const { data, reload } = useApi('/admin/alerts');
+  const [editing, setEditing] = useState(false);
+  const f = useForm(async (v) => { await api('/admin/alerts', 'PUT', v); setEditing(false); reload(); });
+  if (!data?.connected) return null; // the CRM sends the SMS, and CrmStatus already says it is not connected
+  return (
+    <>
+      {data.failed > 0 && <p className="note bad">{data.failed} payment SMS could not be sent this week. Check your SMS balance in the CRM.</p>}
+      {editing ? (
+        <form className="inline-form" onSubmit={f.onSubmit}>
+          <Field label="Your mobile number" name="phone" type="tel" defaultValue={data.phone} hint="Empty switches the alerts off" />
+          <button className="btn red" disabled={f.busy}>Save</button>
+          <button type="button" className="btn line" onClick={() => setEditing(false)}>Cancel</button>
+          <Result form={f} />
+        </form>
+      ) : (
+        <div className="row-actions">
+          <span>{data.phone ? `An SMS goes to ${data.phone} for each new payment.` : 'You do not get an SMS for new payments yet.'}</span>
+          <button type="button" onClick={() => setEditing(true)}>{data.phone ? 'Change number' : 'Add your number'}</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+const PAID_BY = { cash: 'Cash', bkash: 'bKash', nagad: 'Nagad', other: 'Other' };
+const Payment = ({ o }) => (
+  <>
+    <b>{money(o.amount)}</b>
+    <small>{PAID_BY[o.method] || o.method}{o.sender_number && ` from ${o.sender_number}`}</small>
+    <small>{o.trx_id.startsWith('HAND-') ? 'Added by hand' : `TrxID ${o.trx_id}`}</small>
+    {o.offer && <small>Offer: {o.offer}</small>}
+  </>
+);
+
+/** Gives a course to someone who paid outside the website. With a student it adds a course, without one it makes the account. */
+function Enrol({ student, onClose }) {
+  const courses = useApi('/admin/courses');
+  const f = useForm(async (v) => onClose(await api('/admin/enrol', 'POST', { ...v, user_id: student?.id })));
+  if (courses.error) return <Problem error={courses.error} />;
+  if (!courses.data) return <Loading />;
+  return (
+    <form className="panel" onSubmit={f.onSubmit}>
+      <h2>{student ? `Add a course for ${student.name}` : 'Add a student'}</h2>
+      {!student && (
+        <>
+          <Field label="Full name" name="name" required maxLength="120" />
+          <Field label="Email" name="email" type="email" required hint="The student logs in with it. If it already has an account, the course goes there." />
+          <Field label="Mobile number" name="phone" type="tel" required />
+        </>
+      )}
+      <label className="field"><span>Course</span>
+        <select name="course_id" required defaultValue="">
+          <option value="" disabled>Choose</option>
+          {courses.data.map((c) => <option key={c.id} value={c.id}>{c.title} ({money(c.price)})</option>)}
+        </select>
+      </label>
+      <Field label="Amount paid (BDT)" name="amount" type="number" min="0" required hint="Write 0 if it was free" />
+      <label className="field"><span>Paid by</span>
+        <select name="method" defaultValue="cash">{Object.entries(PAID_BY).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+      </label>
+      <Field label="Transaction ID (if there is one)" name="trx_id" maxLength="60" />
+      <label className="check"><input type="checkbox" name="sms" defaultChecked /> Tell the student by SMS</label>
+      <Result form={f} />
+      <div className="row-actions">
+        <button className="btn red" disabled={f.busy}>Give the course</button>
+        <button type="button" className="btn line" onClick={() => onClose()}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+const lastLesson = (ms) => (ms ? day(new Date(ms).toISOString().slice(0, 19)) : '-');
+
+function Student({ id, onClose, note }) {
+  const { data, error, reload } = useApi(`/admin/students/${id}`);
+  const [adding, setAdding] = useState(false);
+  const back = <button type="button" className="btn line" onClick={onClose}>Back to students</button>;
+  if (error) return <>{back}<Problem error={error} /></>;
+  if (!data) return <Loading />;
+  const { student: s, courses, orders } = data;
+  if (adding) return <Enrol student={s} onClose={(saved) => { setAdding(false); if (saved) reload(); }} />;
+  return (
+    <>
+      {back}
+      {note && <p className="note good">{note}</p>}
+      <h2>{s.name}</h2>
+      <p><a href={`tel:${s.phone}`}>{s.phone}</a><br /><a href={`mailto:${s.email}`}>{s.email}</a><br />Joined {day(s.created_at)}</p>
+      <div className="section-head">
+        <h2>Courses</h2>
+        <button type="button" className="btn red" onClick={() => setAdding(true)}>Add a course</button>
+      </div>
+      {!courses.length && <p>No open course yet.</p>}
+      {courses.map((c) => {
+        const done = c.lessons.filter((l) => l.done);
+        const last = Math.max(0, ...done.map((l) => l.done_at || 0));
+        return (
+          <details className="progress" key={c.id}>
+            <summary>
+              <b>{c.title}</b>
+              <progress value={done.length} max={c.lessons.length || 1} aria-label="Lessons finished" />
+              <small>{done.length} of {c.lessons.length} lessons finished{last ? `, last one ${lastLesson(last)}` : ''}</small>
+            </summary>
+            <ol>{c.lessons.map((l) => <li key={l.id}>{l.title}<small>{l.done ? `Finished${l.done_at ? ` ${lastLesson(l.done_at)}` : ''}` : 'Not finished'}</small></li>)}</ol>
+          </details>
+        );
+      })}
+      <h2>Payments</h2>
+      {!orders.length ? <p>No payments yet.</p> : (
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th>Course</th><th>Payment</th><th>Date</th><th>Status</th></tr></thead>
+            <tbody>{orders.map((o) => (
+              <tr key={o.id}><td>{o.title}</td><td><Payment o={o} /></td><td>{day(o.created_at)}</td><td><span className={`badge ${o.status}`}>{o.status}</span></td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Students() {
+  const [open, setOpen] = useState(null); // { id, note }
+  const [adding, setAdding] = useState(false);
+  if (adding) {
+    return (
+      <Enrol onClose={(saved) => {
+        setAdding(false);
+        if (saved) setOpen({ id: saved.user_id, note: saved.isNew ? 'The account is ready. The student makes a password with "Forgot your password?" on the log in page.' : 'This email already had an account, so the course was added there.' });
+      }} />
+    );
+  }
+  if (open) return <Student id={open.id} note={open.note} onClose={() => setOpen(null)} />;
+  return (
+    <>
+      <button type="button" className="btn red" onClick={() => setAdding(true)}>Add a student</button>
+      <Table url="/admin/students" head={['Student', 'Courses', 'Lessons finished', 'Last lesson', 'Joined']} row={(s) => [
+        <><button type="button" className="as-link" onClick={() => setOpen({ id: s.id })}>{s.name}</button><small>{s.phone}</small><small>{s.email}</small></>,
+        s.courses,
+        s.courses ? `${s.done} of ${s.lessons}` : '-',
+        lastLesson(s.last_lesson),
+        day(s.created_at),
+      ]} />
+    </>
+  );
+}
+
 function Orders() {
   const [problem, setProblem] = useState('');
   const batches = useApi('/admin/batches').data || [];
@@ -285,6 +434,7 @@ function Orders() {
     <>
       <p>Check each Transaction ID in your bKash or Nagad app before you approve it.</p>
       <CrmStatus />
+      <PaymentAlerts />
       {problem && <p className="note bad" role="alert">{problem}</p>}
       <Table url="/admin/orders" head={['Student', 'Course', 'Payment', 'Date', 'Status', 'Action']} row={(o, reload) => [
         <><b>{o.name}</b><small>{o.email}</small><small>{o.phone}</small></>,
@@ -297,7 +447,7 @@ function Orders() {
             </select>
           )}
         </>,
-        <><b>{money(o.amount)}</b><small>{o.method} from {o.sender_number}</small><small>TrxID {o.trx_id}</small>{o.offer && <small>Offer: {o.offer}</small>}</>,
+        <Payment o={o} />,
         day(o.created_at),
         <span className={`badge ${o.status}`}>{o.status}</span>,
         <div className="row-actions">
@@ -313,7 +463,7 @@ const TABS = {
   Orders: () => <Orders />,
   Courses: () => <Manager table="courses" />,
   Offers: () => <Manager table="offers" />,
-  Students: () => <Table url="/admin/students" head={['Name', 'Email', 'Phone', 'Courses', 'Joined']} row={(s) => [s.name, s.email, s.phone, s.courses, day(s.created_at)]} />,
+  Students: () => <Students />,
   Messages: () => <Table url="/admin/messages" head={['From', 'Message', 'Date']} row={(m) => [<><b>{m.name}</b><small>{m.email}</small><small>{m.phone}</small></>, <span className="prose">{m.message}</span>, day(m.created_at)]} />,
   Blog: () => <Manager table="posts" />,
   Vocabulary: () => <Manager table="vocabulary" />,

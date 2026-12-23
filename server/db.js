@@ -90,6 +90,10 @@ const schema = (id, suffix) => [
     user_id INT PRIMARY KEY, code_hash VARCHAR(64) NOT NULL, expires_at BIGINT NOT NULL,
     tries INT NOT NULL DEFAULT 0, sent_at BIGINT NOT NULL, sent_count INT NOT NULL, first_at BIGINT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  // Payment SMS, kept 7 days. body is what the CRM needs to write the text.
+  `CREATE TABLE IF NOT EXISTS sms_queue (
+    id ${id}, kind VARCHAR(20) NOT NULL, body VARCHAR(2000) NOT NULL,
+    tries INT NOT NULL DEFAULT 0, sent INT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL)`,
   // Students whose news the CRM has not received yet
   `CREATE TABLE IF NOT EXISTS crm_queue (
     id ${id}, user_id INT NOT NULL, ad VARCHAR(500) NOT NULL DEFAULT '')`,
@@ -108,6 +112,7 @@ const ADDED = [
   ['courses', 'intro_video', "VARCHAR(500) NOT NULL DEFAULT ''"],
   ['courses', 'teacher_photo', "VARCHAR(500) NOT NULL DEFAULT ''"],
   ['orders', 'offer', "VARCHAR(190) NOT NULL DEFAULT ''"],
+  ['lesson_progress', 'done_at', 'BIGINT NOT NULL DEFAULT 0'],
   ['users', 'password_changed_at', 'BIGINT NOT NULL DEFAULT 0'],
 ];
 

@@ -147,7 +147,7 @@ test('accounts and payments reach the CRM, even if it was down', async (t) => {
   const crm = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; }).on('end', () => {
-      if (up) got.push({ url: req.url, key: req.headers['x-website-key'], ...JSON.parse(body) });
+      if (up && req.url === '/api/website/sync') got.push({ url: req.url, key: req.headers['x-website-key'], ...JSON.parse(body) });
       res.writeHead(up ? 200 : 502).end('{}');
     });
   }).listen(0);
@@ -290,6 +290,99 @@ test('a forgotten password is changed with an SMS code', async (t) => {
   assert.equal((await call('GET', '/me', undefined, done.cookie)).data.user.email, mail);
   assert.equal((await call('POST', '/login', { email: mail, password: 'password123' })).status, 401);
   assert.equal((await call('POST', '/login', { email: mail, password: 'new-password' })).status, 200);
+});
+
+test('payment SMS go to the owner and the student, once, even if the CRM was down', async (t) => {
+  const sent = [];
+  let up = true;
+  const crm = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; }).on('end', () => {
+      if (req.url === '/api/website/payment-sms') { if (!up) return res.writeHead(502).end('{}'); sent.push(JSON.parse(body)); }
+      return res.end('{}');
+    });
+  }).listen(0);
+  await new Promise((r) => crm.once('listening', r));
+  const site = createApp(db, { ...env, CRM_SYNC_KEY: 'k'.repeat(40), CRM_SYNC_URL: `http://localhost:${crm.address().port}` }).listen(0);
+  await new Promise((r) => site.once('listening', r));
+  t.after(() => { site.close(); crm.close(); });
+  const call = (cookie) => async (method, url, body) => {
+    const r = await fetch(`http://localhost:${site.address().port}/api${url}`, { method, headers: { 'Content-Type': 'application/json', cookie: cookie.v || '' }, body: body && JSON.stringify(body) });
+    if (r.headers.get('set-cookie')) cookie.v = r.headers.get('set-cookie').split(';')[0];
+    return { status: r.status, data: await r.json() };
+  };
+  const pause = () => new Promise((r) => setTimeout(r, 200));
+  const admin = call({}), s = call({});
+  await admin('POST', '/login', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+  await s('POST', '/register', { name: 'Payer', email: 'payer@example.com', phone: '01777000001', password: 'password123' });
+  assert.equal((await s('PUT', '/admin/alerts', { phone: '01777000001' })).status, 403);
+  const [a, b] = (await s('GET', '/courses')).data;
+  const buy = (c, trx) => s('POST', '/orders', { course_id: c.id, method: 'bkash', sender_number: '01777000001', trx_id: trx });
+
+  const first = (await buy(a, 'SMSTEST01')).data.id;
+  await pause();
+  assert.equal(sent.length, 0, 'no number yet, no alert');
+  assert.equal((await admin('PUT', '/admin/alerts', { phone: 'abc' })).status, 400);
+  assert.equal((await admin('PUT', '/admin/alerts', { phone: '01888000001' })).status, 200);
+
+  up = false;
+  await Promise.all([1, 2].map(() => admin('PUT', `/admin/orders/${first}`, { status: 'approved' })));
+  await pause();
+  assert.equal(sent.length, 0);
+  up = true;
+  const second = (await buy(b, 'SMSTEST02')).data.id;
+  await pause();
+  assert.deepEqual(sent.map((m) => [m.kind, m.phone, m.trxId]), [['approved', '01777000001', 'SMSTEST01'], ['new', '01888000001', 'SMSTEST02']]);
+  await admin('PUT', `/admin/orders/${first}`, { status: 'rejected' });
+  await admin('PUT', `/admin/orders/${second}`, { status: 'rejected' });
+  await pause();
+  assert.deepEqual(sent.slice(2).map((m) => [m.kind, m.trxId]), [['rejected', 'SMSTEST02']], 'taking a course away sends nothing');
+  assert.equal((await admin('GET', '/admin/alerts')).data.failed, 0);
+
+  // Added by hand
+  const add = (more) => admin('POST', '/admin/enrol', { name: 'Cash', email: 'cash@example.com', phone: '01777000002', course_id: a.id, amount: '12000', method: 'cash', sms: 'on', ...more });
+  const made = await add();
+  assert.deepEqual([made.status, made.data.isNew], [201, true]);
+  await pause();
+  assert.deepEqual([sent.at(-1).kind, sent.at(-1).phone, sent.at(-1).email], ['added', '01777000002', 'cash@example.com']);
+  await admin('PUT', '/admin/alerts', { phone: '' });
+});
+
+test('the admin can give a course by hand and see how a student is doing', async () => {
+  const admin = client();
+  await admin('POST', '/login', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+  const [a, b] = (await admin('GET', '/courses')).data;
+  const form = { name: 'Hand', email: 'hand@example.com', phone: '01777000003', course_id: a.id, amount: '0', method: 'cash' };
+  const add = (more, by = admin) => by('POST', '/admin/enrol', { ...form, ...more });
+  assert.equal((await add({}, client())).status, 401);
+  assert.equal((await add({}, await student('nosy@example.com'))).status, 403);
+  for (const bad of [{ amount: '' }, { amount: '-5' }, { amount: '1.5' }, { course_id: 9999 }, { method: 'gold' }, { trx_id: 'a-b' }, { email: 'x' }, { email: env.ADMIN_EMAIL }]) {
+    assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.ok(!(await admin('GET', '/admin/students')).data.some((x) => x.email === form.email), 'a refused form makes no account');
+
+  // An account that exists gets the course and keeps its password.
+  const s = client();
+  await s('POST', '/register', { ...form, password: 'password123' });
+  const r = await add({ email: 'HAND@example.com' });
+  assert.deepEqual([r.status, r.data.isNew], [201, false]);
+  assert.equal((await add({})).status, 409, 'already has it');
+  assert.equal((await add({ user_id: r.data.user_id, course_id: b.id, amount: '900', trx_id: 'handtrx1' })).status, 201);
+  assert.equal((await add({ email: 'other@example.com', trx_id: 'HANDTRX1' })).status, 409, 'a used transaction ID');
+  assert.equal((await client()('POST', '/login', { email: form.email, password: 'password123' })).status, 200);
+
+  const { lessons } = (await s('GET', `/courses/${a.slug}`)).data;
+  assert.equal((await s('PUT', `/lessons/${lessons[0].id}/done`, { done: true })).status, 200);
+  const seen = (await admin('GET', `/admin/students/${r.data.user_id}`)).data;
+  assert.equal(seen.student.password_hash, undefined);
+  assert.equal(seen.orders.length, 2);
+  const mine = seen.courses.find((c) => c.id === a.id);
+  assert.equal(mine.lessons.filter((l) => l.done).length, 1);
+  assert.ok(Date.now() - mine.lessons.find((l) => l.done).done_at < 5000);
+  const row = (await admin('GET', '/admin/students')).data.find((x) => x.id === r.data.user_id);
+  assert.deepEqual([Number(row.courses), Number(row.done), Number(row.lessons)], [2, 1, seen.courses.flatMap((c) => c.lessons).length]);
+  assert.equal((await s('GET', `/admin/students/${r.data.user_id}`)).status, 403);
+  assert.equal((await admin('GET', '/admin/students/99999')).status, 404);
 });
 
 test('webinars come from the CRM, and the last list is kept when it is down', async (t) => {

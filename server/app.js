@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
@@ -11,6 +12,7 @@ import { classState, scheduleText } from './classTime.js';
 import { createDevices, deviceName } from './devices.js';
 import { createPasswordReset } from './passwordReset.js';
 import { createZoom, meetingId } from './zoom.js';
+import { createPaymentSms } from './paymentSms.js';
 import { isDuplicate, isInUse } from './db.js';
 import { EDITABLE, HttpError, email, fail, newPassword, phone, readRow, text } from './validate.js';
 
@@ -25,6 +27,7 @@ export function createApp(db, env) {
   const methods = { bkash: env.BKASH_NUMBER, nagad: env.NAGAD_NUMBER };
   const crm = (env.CRM_URL || 'https://crm.ieltscaptain.com').replace(/\/+$/, '');
   const crmSync = createCrmSync(db, env, crm);
+  const paymentSms = createPaymentSms(db, crmSync);
   const passwordReset = createPasswordReset(db, env, crmSync.sendResetCode);
   const zoom = createZoom(db, env);
   const app = express();
@@ -329,6 +332,7 @@ export function createApp(db, env) {
         [req.user.id, course.id, price, method, sender, trx, wanted, batch?.id || 0]);
       await saveInterest(req.user.id, req.body);
       await crmSync.changed(req.user.id);
+      await paymentSms.newPayment(id);
       res.status(201).json({ id, status: 'pending' });
     } catch (e) {
       if (isDuplicate(e)) fail(409, 'This transaction ID has already been used.');
@@ -349,7 +353,7 @@ export function createApp(db, env) {
     const lesson = await db.get('SELECT * FROM lessons WHERE id = ?', [Number(req.params.id) || 0]);
     if (!lesson || !(await hasCourse(req.user, lesson.course_id))) fail(403, 'You do not have access to this lesson.');
     await db.run('DELETE FROM lesson_progress WHERE user_id = ? AND lesson_id = ?', [req.user.id, lesson.id]);
-    if (req.body.done) await db.run('INSERT INTO lesson_progress (user_id, lesson_id) VALUES (?, ?)', [req.user.id, lesson.id]);
+    if (req.body.done) await db.run('INSERT INTO lesson_progress (user_id, lesson_id, done_at) VALUES (?, ?, ?)', [req.user.id, lesson.id, Date.now()]);
     res.json({ ok: true });
   });
 
@@ -374,19 +378,92 @@ export function createApp(db, env) {
   admin.put('/orders/:id', async (req, res) => {
     const id = Number(req.params.id) || 0;
     if (!['approved', 'rejected'].includes(req.body.status)) fail(400, 'Unknown status.');
-    const order = await db.get('SELECT user_id FROM orders WHERE id = ?', [id]);
+    const order = await db.get('SELECT o.user_id, o.status, u.phone FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?', [id]);
     if (!order) fail(404, 'Order not found.');
-    await db.run('UPDATE orders SET status = ? WHERE id = ?', [req.body.status, id]);
-    zoom.tidy(order.user_id).catch((e) => console.error('Zoom:', e.message));
-    await crmSync.changed(order.user_id);
+    // Only the click that changes it counts, so two quick clicks send one SMS.
+    const { changes } = await db.run('UPDATE orders SET status = ? WHERE id = ? AND status = ?', [req.body.status, id, order.status]);
+    if (changes && req.body.status !== order.status) {
+      zoom.tidy(order.user_id).catch((e) => console.error('Zoom:', e.message));
+      await crmSync.changed(order.user_id);
+      // Taking a course away from someone who had it is not "payment not found", so that sends nothing.
+      if (req.body.status === 'approved' || order.status === 'pending') await paymentSms.toStudent(req.body.status, order.phone, id);
+    }
     res.json({ ok: true });
+  });
+  admin.get('/alerts', async (req, res) => res.json(await paymentSms.status()));
+  admin.put('/alerts', async (req, res) => {
+    await paymentSms.setPhone(req.body.phone ? phone(req.body, 'phone', 'Phone number') : '');
+    res.json({ ok: true });
+  });
+
+  // Someone who paid in cash or in a chat. Makes the account if there is none with this email.
+  admin.post('/enrol', async (req, res) => {
+    const course = await db.get('SELECT id FROM courses WHERE id = ?', [Number(req.body.course_id) || 0]);
+    if (!course) fail(400, 'Please choose a course.');
+    const amount = Number(req.body.amount);
+    if (req.body.amount === '' || !Number.isInteger(amount) || amount < 0 || amount > 1e8) fail(400, 'Please enter the amount in BDT. Write 0 if it was free.');
+    const method = String(req.body.method || '');
+    if (!['cash', 'bkash', 'nagad', 'other'].includes(method)) fail(400, 'Please choose how the student paid.');
+    const typed = String(req.body.trx_id || '').trim().toUpperCase();
+    if (typed && !/^[A-Z0-9]{6,60}$/.test(typed)) fail(400, 'Transaction ID can only contain letters and numbers, 6 or more.');
+    if (typed && await db.get('SELECT id FROM orders WHERE trx_id = ?', [typed])) fail(409, 'This transaction ID has already been used.');
+    // Students cannot type "-", so this can never be one of theirs.
+    const trx = typed || `HAND-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+
+    let user;
+    if (req.body.user_id) {
+      user = await db.get("SELECT id, phone, role FROM users WHERE id = ? AND role = 'student'", [Number(req.body.user_id) || 0]);
+      if (!user) fail(404, 'Student not found.');
+    } else {
+      const name = text(req.body, 'name', { max: 120, label: 'Name' });
+      const mail = email(req.body);
+      const tel = phone(req.body, 'phone', 'Phone number');
+      user = await db.get('SELECT id, phone, role FROM users WHERE email = ?', [mail]);
+      if (user && user.role !== 'student') fail(400, 'This email belongs to an admin.');
+      if (!user) {
+        // Nobody knows this password. The student makes one with "Forgot your password?".
+        const { id } = await db.run('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)',
+          [name, mail, tel, await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10)]);
+        user = { id, phone: tel, isNew: true };
+      }
+    }
+    const open = await db.get("SELECT status FROM orders WHERE user_id = ? AND course_id = ? AND status IN ('pending', 'approved')", [user.id, course.id]);
+    if (open) fail(409, open.status === 'approved' ? 'This student already has this course.' : 'This student already sent a payment for this course. Approve it in Orders.');
+    const { id } = await db.run("INSERT INTO orders (user_id, course_id, amount, method, sender_number, trx_id, status) VALUES (?, ?, ?, ?, '', ?, 'approved')",
+      [user.id, course.id, amount, method, trx]);
+    await crmSync.changed(user.id);
+    if (req.body.sms) await paymentSms.toStudent(user.isNew ? 'added' : 'approved', user.phone, id);
+    res.status(201).json({ user_id: user.id, isNew: !!user.isNew });
   });
   admin.get('/crm', async (req, res) => res.json(await crmSync.status()));
   admin.post('/crm', async (req, res) => { await crmSync.all(); res.json({ ok: true }); });
   admin.get('/students', async (req, res) => {
     res.json(await db.all(`SELECT u.id, u.name, u.email, u.phone, u.created_at,
-        (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id AND o.status = 'approved') AS courses
+        (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id AND o.status = 'approved') AS courses,
+        (SELECT COUNT(DISTINCT l.id) FROM lessons l JOIN orders o ON o.course_id = l.course_id
+          WHERE o.user_id = u.id AND o.status = 'approved') AS lessons,
+        (SELECT COUNT(DISTINCT l.id) FROM lesson_progress p JOIN lessons l ON l.id = p.lesson_id JOIN orders o ON o.course_id = l.course_id
+          WHERE p.user_id = u.id AND o.user_id = u.id AND o.status = 'approved') AS done,
+        (SELECT MAX(p.done_at) FROM lesson_progress p WHERE p.user_id = u.id) AS last_lesson
       FROM users u WHERE u.role = 'student' ORDER BY u.id DESC`));
+  });
+  admin.get('/students/:id', async (req, res) => {
+    const student = await db.get("SELECT id, name, email, phone, created_at FROM users WHERE id = ? AND role = 'student'", [Number(req.params.id) || 0]);
+    if (!student) fail(404, 'Student not found.');
+    const orders = await db.all(`SELECT o.id, o.course_id, o.amount, o.method, o.sender_number, o.trx_id, o.offer, o.status, o.created_at, c.title
+      FROM orders o JOIN courses c ON c.id = o.course_id WHERE o.user_id = ? ORDER BY o.id DESC`, [student.id]);
+    const lessons = await db.all(`SELECT l.id, l.course_id, l.title, p.done_at FROM lessons l
+      LEFT JOIN lesson_progress p ON p.lesson_id = l.id AND p.user_id = ?
+      WHERE l.course_id IN (SELECT course_id FROM orders WHERE user_id = ? AND status = 'approved') ORDER BY l.position, l.id`, [student.id, student.id]);
+    const own = new Map(orders.filter((o) => o.status === 'approved').map((o) => [o.course_id, o.title]));
+    res.json({
+      student, orders,
+      courses: [...own].map(([id, title]) => ({
+        id, title,
+        // done_at is 0 for lessons finished before the date was kept
+        lessons: lessons.filter((l) => l.course_id === id).map((l) => ({ id: l.id, title: l.title, done: l.done_at !== null, done_at: Number(l.done_at) || null })),
+      })),
+    });
   });
   admin.get('/messages', async (req, res) => res.json(await db.all('SELECT * FROM messages ORDER BY id DESC')));
   admin.get('/subscribers', async (req, res) => res.json(await db.all('SELECT * FROM subscribers ORDER BY id DESC')));
