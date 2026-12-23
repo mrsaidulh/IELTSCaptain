@@ -71,6 +71,10 @@ const schema = (id, suffix) => [
     id ${id}, user_id INT NOT NULL, batch_id INT NOT NULL, device VARCHAR(60) NOT NULL, allowed INT NOT NULL, created_at BIGINT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS login_history (
+    id ${id}, user_id INT NOT NULL, kind VARCHAR(10) NOT NULL, ip VARCHAR(45) NOT NULL, device VARCHAR(60) NOT NULL,
+    status VARCHAR(10) NOT NULL, created_at BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS zoom_links (
     user_id INT NOT NULL, meeting_id VARCHAR(20) NOT NULL, registrant_id VARCHAR(60) NOT NULL, join_url VARCHAR(1000) NOT NULL,
     PRIMARY KEY (user_id, meeting_id), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
@@ -101,6 +105,7 @@ const schema = (id, suffix) => [
 
 // Columns added after the first version. Databases made before that get them at the next start.
 const ADDED = [
+  ['class_joins', 'ip', "VARCHAR(45) NOT NULL DEFAULT ''"],
   ['batches', 'ends_on', "VARCHAR(10) NOT NULL DEFAULT ''"],
   ['batches', 'class_days', "VARCHAR(20) NOT NULL DEFAULT ''"],
   ['batches', 'class_time', "VARCHAR(5) NOT NULL DEFAULT ''"],

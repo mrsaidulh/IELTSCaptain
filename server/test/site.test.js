@@ -559,3 +559,59 @@ test('only a student of the batch joins, on one device, with a personal Zoom lin
   assert.ok(zoomCalls.some(([, , x]) => x?.action === 'cancel' && x.registrants[0].email === 'zoom1@example.com'));
   assert.equal((await join(phone)).status, 403);
 });
+
+test('the admin sees logins with address and device, and puts students in batches', async () => {
+  const at = await listen(createApp(db, { ...env, TRUST_PROXY: '1' }));
+  // Like the Cloudflare Tunnel: the request comes from this computer, the real address is in a header.
+  const from = async (ip, agent, method, url, body, cookie = '') => {
+    const r = await fetch(`${at}/api${url}`, { method, headers: { 'Content-Type': 'application/json', 'User-Agent': agent, 'CF-Connecting-IP': ip, cookie }, body: JSON.stringify(body) });
+    return { status: r.status, cookie: r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') };
+  };
+  const phone = 'Mozilla/5.0 (Linux; Android 14) Chrome/140.0', pc = 'Mozilla/5.0 (Windows NT 10.0) Firefox/140.0';
+  const who = { email: 'history@example.com', password: 'password123' };
+  const made = await from('103.10.20.30', phone, 'POST', '/register', { ...who, name: 'History', phone: '01711111111' });
+  assert.equal(made.status, 201);
+  assert.equal((await from('45.60.70.80', pc, 'POST', '/login', { ...who, password: 'guess-guess' })).status, 401);
+  assert.equal((await from('2404:1c40::5', pc, 'POST', '/login', who)).status, 200);
+
+  const admin = browser(at);
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const { data: course } = await admin('POST', '/admin/courses', { title: 'History Course', price: 900, published: true });
+  const batch = { course_id: course.id, starts_on: '2099-01-05', class_days: '6,1,3', class_time: '21:00', class_minutes: 120, seats: 30, published: true };
+  const { data: r15 } = await admin('POST', '/admin/batches', { ...batch, name: 'R15' });
+  const { data: r16 } = await admin('POST', '/admin/batches', { ...batch, name: 'R16' });
+  const row = async () => (await admin('GET', '/admin/students')).data.find((x) => x.email === who.email);
+  const { id } = await row();
+  const give = { user_id: id, course_id: course.id, amount: '900', method: 'cash' };
+  const { data: elsewhere } = await admin('POST', '/admin/batches', { ...batch, course_id: 1, name: 'X' });
+  assert.equal((await admin('POST', '/admin/enrol', { ...give, batch_id: elsewhere.id })).status, 400);
+  assert.equal((await admin('POST', '/admin/enrol', { ...give, batch_id: r15.id })).status, 201);
+  assert.equal((await row()).batches, 'R15');
+
+  let seen = (await admin('GET', `/admin/students/${id}`)).data;
+  assert.deepEqual(seen.history.map((h) => [h.kind, h.ip, h.device, h.status]), [
+    ['login', '2404:1c40::5', 'Firefox on Windows', 'none'], ['wrong', '45.60.70.80', 'Firefox on Windows', 'none'], ['register', '103.10.20.30', 'Chrome on Android', 'none']]);
+  assert.equal(seen.courses[0].batch_id, r15.id);
+
+  // Moved from the other batch's own list
+  const [other] = (await admin('GET', `/admin/batches/${r16.id}/class`)).data.others;
+  assert.deepEqual([other.name, other.batch], ['History', 'R15']);
+  assert.equal((await admin('PUT', `/admin/orders/${other.order_id}/batch`, { batch_id: r16.id })).status, 200);
+  assert.equal((await admin('GET', `/admin/batches/${r16.id}/class`)).data.students.length, 1);
+  const s = browser(at, phone);
+  await s('POST', '/login', who);
+  const mine = (await s('GET', '/my/orders')).data[0].batch;
+  assert.deepEqual([mine.name, mine.days, mine.time], ['R16', 'Sat, Mon, Wed', '9:00 PM to 11:00 PM']);
+
+  // Joining makes this the class device, and later logins say whether they came from it
+  await admin('PUT', `/admin/batches/${r16.id}`, { ...batch, name: 'R16', join_url: 'https://meet.example.com/a' });
+  await admin('POST', `/admin/batches/${r16.id}/open`, { open: true });
+  assert.equal((await s('POST', '/class/join', { course_id: course.id })).status, 200);
+  await s('POST', '/login', who);
+  await from('45.60.70.80', pc, 'POST', '/login', who);
+  seen = (await admin('GET', `/admin/students/${id}`)).data;
+  assert.deepEqual(seen.history.slice(0, 3).map((h) => [h.kind, h.status]), [['login', 'other'], ['login', 'this'], ['class', 'this']]);
+  assert.equal(seen.device.name, 'Chrome on Android');
+  assert.equal(seen.device.token_hash, undefined);
+  assert.equal((await s('GET', `/admin/students/${id}`)).status, 403);
+});

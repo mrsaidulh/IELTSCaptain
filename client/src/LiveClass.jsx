@@ -81,6 +81,14 @@ function Enter({ batch, courseId, onChange }) {
 
 const Exercises = ({ url }) => url && <p><a href={url} target="_blank" rel="noreferrer" className="btn line"><FaClipboardCheck aria-hidden="true" />Exercises and tests</a></p>;
 
+const BatchFacts = ({ batch }) => (
+  <dl className="batch-facts">
+    <div><dt>Batch</dt><dd>{batch.name}</dd></div>
+    {batch.days ? <div><dt>Days</dt><dd>{batch.days}</dd></div> : batch.schedule && <div><dt>Class time</dt><dd>{batch.schedule}</dd></div>}
+    {batch.time && <div><dt>Time</dt><dd>{batch.time}</dd></div>}
+  </dl>
+);
+
 /** On the dashboard: the next class of one course. */
 export function NextClass({ title, batch, courseId, onChange }) {
   // Opened by the teacher, outside the normal class times
@@ -91,7 +99,7 @@ export function NextClass({ title, batch, courseId, onChange }) {
       <h2>{title}</h2>
       {!batch ? <p>We are choosing your batch. Your class time and Join button will be here soon.</p> : (
         <>
-          <p>{batch.name}{batch.schedule && ` · ${batch.schedule}`}</p>
+          <BatchFacts batch={batch} />
           {extra ? <p className="when"><b>You can go in now</b></p> : batch.nextAt ? <p className="when"><b>{dayOf(batch.nextAt)}</b><b>{timeOf(batch.nextAt)}</b><span>{until(batch.nextAt)}</span></p>
             : <p>There are no more classes planned in this batch.</p>}
           {batch.note && <p className="prose">{batch.note}</p>}
@@ -110,7 +118,8 @@ export function MyClass({ batch, courseId, onChange }) {
       <h2>Your class</h2>
       {batch ? (
         <>
-          <p><b>{batch.name}</b> starts on {plainDay(batch.starts_on)}.{batch.schedule && ` Classes: ${batch.schedule}.`}</p>
+          <BatchFacts batch={batch} />
+          <p>First class: {plainDay(batch.starts_on)}</p>
           {batch.note && <p className="prose">{batch.note}</p>}
           <Enter batch={batch} courseId={courseId} onChange={onChange} />
           <Exercises url={batch.lms_url} />

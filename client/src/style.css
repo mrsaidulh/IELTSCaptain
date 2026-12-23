@@ -540,6 +540,9 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
 .dash .my-class h2 { margin: 0 0 6px; }
 .dash .my-class > :last-child { margin-bottom: 0; }
 .dash .my-class .when-label { margin-bottom: 4px; color: var(--red); font-weight: 500; }
+.batch-facts { display: flex; flex-wrap: wrap; gap: 10px 34px; margin-bottom: 16px; }
+.batch-facts dt { font-size: 14px; color: var(--muted); }
+.batch-facts dd, .dash .batch-facts dd { margin: 0; font-weight: 500; color: var(--ink); }
 .when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 20px; }
 .when b { font-weight: 600; color: var(--navy); }
 .when span { font-size: 16px; }
@@ -574,3 +577,10 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
   .cp-learn .ticks { grid-template-columns: 1fr; }
   .cp-teacher { flex-direction: column; }
 }
+
+.batch-row { margin: 16px 0 10px; }
+.batch-row b { font-weight: 500; color: var(--ink); }
+.batch-row .batch-pick { width: auto; max-width: 100%; margin: 0; }
+.history { max-height: 460px; overflow-y: auto; }
+.admin h3 { margin-top: 20px; font-size: 18px; font-weight: 500; }
+.inline-form .field { margin-bottom: 0; }

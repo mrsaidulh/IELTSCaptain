@@ -174,6 +174,7 @@ export function Dashboard() {
                 <img src={o.image || '/images/about.webp'} alt="" />
                 <div>
                   <h3>{o.title}</h3>
+                  {o.batch && <small>Batch: {o.batch.name}</small>}
                   {o.lessons > 0 && <><progress value={o.done} max={o.lessons} aria-label="Class materials finished" /><small>{o.done} of {o.lessons} class materials finished</small></>}
                 </div>
                 <Link to={`/courses/${o.slug}`} className="btn line">Open course</Link>
@@ -205,6 +206,7 @@ export function Dashboard() {
             {user.phone && <><dt>Mobile number</dt><dd>{user.phone}</dd></>}
             {device && <><dt>Class device</dt><dd>{device.device === 'none' ? 'Not chosen yet. It will be the first device you join a class with.' : `${device.deviceName}${device.device === 'this' ? ' (this device)' : ''}`}</dd></>}
           </dl>
+          <p><small>To protect your account, we keep the time, IP address and device of each login.</small></p>
           <button type="button" className="btn line" onClick={logout}>Log out</button>
         </aside>
       </div>

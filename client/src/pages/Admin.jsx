@@ -30,7 +30,7 @@ const FORMS = {
   batches: {
     one: 'batch', title: (r) => `${r.name}: ${plainDay(r.starts_on)}`,
     sub: (r) => [r.schedule, r.seats ? `${r.seats} seats` : 'No seat limit', !r.join_url && 'no class link yet', !r.published && 'closed for joining'].filter(Boolean).join(' · '),
-    fields: [['name', 'Batch name', 'text', 'For example: Batch 1'], ['starts_on', 'First class', 'date', 'People can join until this day'],
+    fields: [['name', 'Batch name', 'text', 'For example: R15'], ['starts_on', 'First class', 'date', 'People can join until this day'],
       ['ends_on', 'Last class', 'date', 'The Join button stops after this day. Empty means the classes go on'],
       ['class_days', 'Class days', 'days'], ['class_time', 'Class starts at (Bangladesh time)', 'time'],
       ['class_minutes', 'Length of a class (minutes)', 'number', 'Students can join from 15 minutes before the start until the end'],
@@ -144,7 +144,11 @@ function ClassList({ id, onClose }) {
   const back = <button type="button" className="btn line" onClick={onClose}>Back to batches</button>;
   if (error) return <>{back}<Problem error={error} /></>;
   if (!data) return <Loading />;
-  const { batch: b, zoom, students } = data;
+  const { batch: b, zoom, students, others } = data;
+  const addStudent = (e) => {
+    e.preventDefault();
+    run(`/admin/orders/${e.target.elements.order.value}/batch`, 'PUT', { batch_id: b.id });
+  };
   return (
     <>
       {back}
@@ -164,6 +168,18 @@ function ClassList({ id, onClose }) {
         {data.openedByHand ? <button type="button" disabled={busy} onClick={() => run(`/admin/batches/${id}/open`, 'POST', { open: false })}>Stop the extra class</button>
           : !data.open && <button type="button" disabled={busy} onClick={() => run(`/admin/batches/${id}/open`, 'POST', { open: true })}>Open for 3 hours (extra class)</button>}
       </div>
+      <h3>{students.length} {students.length === 1 ? 'student' : 'students'}{b.seats > 0 && ` for ${b.seats} seats`}</h3>
+      {others.length > 0 && (
+        <form className="inline-form" onSubmit={addStudent}>
+          <label className="field"><span>Put a student in this batch</span>
+            <select name="order" required defaultValue="">
+              <option value="" disabled>Choose</option>
+              {others.map((o) => <option key={o.order_id} value={o.order_id}>{o.name}, {o.phone} ({o.batch ? `now in ${o.batch}` : 'no batch yet'})</option>)}
+            </select>
+          </label>
+          <button className="btn red" disabled={busy}>Add</button>
+        </form>
+      )}
       {!students.length ? <p className="state">No students in this batch yet.</p> : (
         <div className="table-scroll">
           <table>
@@ -308,9 +324,45 @@ const Payment = ({ o }) => (
   </>
 );
 
+/** Chooses the batch of one order. Shown only when the course has batches. */
+function BatchPick({ order, course, value, name, batches, onMove }) {
+  const list = batches.filter((b) => b.course_id === course);
+  return list.length > 0 && (
+    <select className="batch-pick" aria-label={`Batch for ${name}`} value={value} onChange={(e) => onMove(order, Number(e.target.value))}>
+      <option value="0">No batch yet</option>
+      {list.map((b) => <option key={b.id} value={b.id}>{b.name}{b.schedule && `: ${b.schedule}`}</option>)}
+    </select>
+  );
+}
+
+const EVENTS = { login: 'Logged in', register: 'Made the account', reset: 'New password by SMS', wrong: 'Wrong password', class: 'Joined class', blocked: 'Tried from another device' };
+const DEVICE = { this: 'Class device', other: 'Other device', none: 'No class device yet' };
+
+function LoginHistory({ rows }) {
+  if (!rows.length) return <p>No logins recorded yet.</p>;
+  return (
+    <div className="table-scroll history">
+      <table>
+        <thead><tr><th>Date and time</th><th>What</th><th>IP address</th><th>Device</th></tr></thead>
+        <tbody>{rows.map((r, i) => (
+          <tr key={i}>
+            <td>{clock(r.created_at)}</td>
+            <td><span className={['wrong', 'blocked'].includes(r.kind) ? 'badge rejected' : ''}>{EVENTS[r.kind] || r.kind}</span>{r.batch && <small>{r.batch}</small>}</td>
+            <td>{r.ip || '-'}</td>
+            <td>{r.device}<small>{DEVICE[r.status]}</small></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Gives a course to someone who paid outside the website. With a student it adds a course, without one it makes the account. */
 function Enrol({ student, onClose }) {
   const courses = useApi('/admin/courses');
+  const batches = useApi('/admin/batches').data || [];
+  const [course, setCourse] = useState('');
+  const open = batches.filter((b) => b.course_id === Number(course));
   const f = useForm(async (v) => onClose(await api('/admin/enrol', 'POST', { ...v, user_id: student?.id })));
   if (courses.error) return <Problem error={courses.error} />;
   if (!courses.data) return <Loading />;
@@ -325,11 +377,19 @@ function Enrol({ student, onClose }) {
         </>
       )}
       <label className="field"><span>Course</span>
-        <select name="course_id" required defaultValue="">
+        <select name="course_id" required value={course} onChange={(e) => setCourse(e.target.value)}>
           <option value="" disabled>Choose</option>
           {courses.data.map((c) => <option key={c.id} value={c.id}>{c.title} ({money(c.price)})</option>)}
         </select>
       </label>
+      {open.length > 0 && (
+        <label className="field"><span>Batch</span>
+          <select key={course} name="batch_id" defaultValue="0">
+            <option value="0">Choose later</option>
+            {open.map((b) => <option key={b.id} value={b.id}>{b.name}: {b.schedule}</option>)}
+          </select>
+        </label>
+      )}
       <Field label="Amount paid (BDT)" name="amount" type="number" min="0" required hint="Write 0 if it was free" />
       <label className="field"><span>Paid by</span>
         <select name="method" defaultValue="cash">{Object.entries(PAID_BY).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
@@ -349,16 +409,23 @@ const lastLesson = (ms) => (ms ? day(new Date(ms).toISOString().slice(0, 19)) : 
 
 function Student({ id, onClose, note }) {
   const { data, error, reload } = useApi(`/admin/students/${id}`);
+  const batches = useApi('/admin/batches').data || [];
   const [adding, setAdding] = useState(false);
+  const [problem, setProblem] = useState('');
+  const run = async (...call) => {
+    try { await api(...call); setProblem(''); } catch (e) { setProblem(e.message); }
+    reload();
+  };
   const back = <button type="button" className="btn line" onClick={onClose}>Back to students</button>;
   if (error) return <>{back}<Problem error={error} /></>;
   if (!data) return <Loading />;
-  const { student: s, courses, orders } = data;
+  const { student: s, courses, orders, device, history } = data;
   if (adding) return <Enrol student={s} onClose={(saved) => { setAdding(false); if (saved) reload(); }} />;
   return (
     <>
       {back}
       {note && <p className="note good">{note}</p>}
+      {problem && <p className="note bad" role="alert">{problem}</p>}
       <h2>{s.name}</h2>
       <p><a href={`tel:${s.phone}`}>{s.phone}</a><br /><a href={`mailto:${s.email}`}>{s.email}</a><br />Joined {day(s.created_at)}</p>
       <div className="section-head">
@@ -370,16 +437,33 @@ function Student({ id, onClose, note }) {
         const done = c.lessons.filter((l) => l.done);
         const last = Math.max(0, ...done.map((l) => l.done_at || 0));
         return (
-          <details className="progress" key={c.id}>
+          <div key={c.id}>
+          <div className="row-actions batch-row">
+            <b>{c.title}</b>
+            {batches.some((b) => b.course_id === c.id) ? <BatchPick order={c.order_id} course={c.id} value={c.batch_id} name={s.name} batches={batches} onMove={(order, batch_id) => run(`/admin/orders/${order}/batch`, 'PUT', { batch_id })} /> : <span>This course has no batches yet. Add one under Courses.</span>}
+          </div>
+          <details className="progress">
             <summary>
-              <b>{c.title}</b>
+              <b>Class materials</b>
               <progress value={done.length} max={c.lessons.length || 1} aria-label="Lessons finished" />
               <small>{done.length} of {c.lessons.length} lessons finished{last ? `, last one ${lastLesson(last)}` : ''}</small>
             </summary>
             <ol>{c.lessons.map((l) => <li key={l.id}>{l.title}<small>{l.done ? `Finished${l.done_at ? ` ${lastLesson(l.done_at)}` : ''}` : 'Not finished'}</small></li>)}</ol>
           </details>
+          </div>
         );
       })}
+      <h2>Class device</h2>
+      <div className="row-actions">
+        {device ? (
+          <>
+            <span>{device.name}, since {clock(device.moves_since)}{device.moves > 0 && `. Changed ${device.moves} ${device.moves === 1 ? 'time' : 'times'} with an SMS code`}</span>
+            <button type="button" onClick={() => window.confirm(`Reset the device of ${s.name}? The next device they join with becomes their class device.`) && run(`/admin/students/${s.id}/device`, 'DELETE')}>Reset device</button>
+          </>
+        ) : <span>Not chosen yet. It will be the first device they join a class with.</span>}
+      </div>
+      <h2>Login history</h2>
+      <LoginHistory rows={history} />
       <h2>Payments</h2>
       {!orders.length ? <p>No payments yet.</p> : (
         <div className="table-scroll">
@@ -410,11 +494,13 @@ function Students() {
   return (
     <>
       <button type="button" className="btn red" onClick={() => setAdding(true)}>Add a student</button>
-      <Table url="/admin/students" head={['Student', 'Courses', 'Lessons finished', 'Last lesson', 'Joined']} row={(s) => [
+      <Table url="/admin/students" head={['Student', 'Batch', 'Last login', 'Class device', 'Courses', 'Lessons finished', 'Joined']} row={(s) => [
         <><button type="button" className="as-link" onClick={() => setOpen({ id: s.id })}>{s.name}</button><small>{s.phone}</small><small>{s.email}</small></>,
+        s.batches ? s.batches.split(',').map((b) => <small key={b}>{b}</small>) : '-',
+        s.last_login ? clock(s.last_login) : '-',
+        s.device || '-',
         s.courses,
         s.courses ? `${s.done} of ${s.lessons}` : '-',
-        lastLesson(s.last_lesson),
         day(s.created_at),
       ]} />
     </>
@@ -441,12 +527,7 @@ function Orders() {
         <><b>{o.name}</b><small>{o.email}</small><small>{o.phone}</small></>,
         <>
           {o.title}
-          {batches.some((b) => b.course_id === o.course_id) && (
-            <select className="batch-pick" aria-label={`Batch for ${o.name}`} value={o.batch_id} onChange={(e) => move(o.id, Number(e.target.value), reload)}>
-              <option value="0">No batch yet</option>
-              {batches.filter((b) => b.course_id === o.course_id).map((b) => <option key={b.id} value={b.id}>{b.name}: {plainDay(b.starts_on)}</option>)}
-            </select>
-          )}
+          <BatchPick order={o.id} course={o.course_id} value={o.batch_id} name={o.name} batches={batches} onMove={(id, batch) => move(id, batch, reload)} />
         </>,
         <Payment o={o} />,
         day(o.created_at),

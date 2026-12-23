@@ -9,9 +9,11 @@ const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const clock = (min) => `${Math.floor(min / 60) % 12 || 12}:${String(min % 60).padStart(2, '0')} ${Math.floor(min / 60) % 24 < 12 ? 'AM' : 'PM'}`;
 const days = (b) => (b.class_days || '').split(',').filter(Boolean).map(Number);
 
-/** "Sat, Mon, Wed, 9:00 PM to 10:30 PM", with the week starting on Saturday */
-export const scheduleText = (b) => [...days(b).sort((x, y) => (x + 1) % 7 - (y + 1) % 7).map((d) => NAMES[d]),
-  `${clock(minutes(b.class_time))} to ${clock(minutes(b.class_time) + b.class_minutes)}`].join(', ');
+/** "Sat, Mon, Wed", with the week starting on Saturday */
+export const daysText = (b) => days(b).sort((x, y) => (x + 1) % 7 - (y + 1) % 7).map((d) => NAMES[d]).join(', ');
+/** "9:00 PM to 10:30 PM" */
+export const timeText = (b) => (b.class_time ? `${clock(minutes(b.class_time))} to ${clock(minutes(b.class_time) + b.class_minutes)}` : '');
+export const scheduleText = (b) => `${daysText(b)}, ${timeText(b)}`;
 
 /** Whether students can go in now, and when the class starts that is going on or comes next. */
 export function classState(b, now = Date.now()) {
