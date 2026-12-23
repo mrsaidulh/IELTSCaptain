@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { api, day, money, useApi } from '../api.js';
+import { api, day, money, plainDay, useApi } from '../api.js';
+import { courseDraft } from '../courseDraft.js';
 import { useUser } from '../user.js';
 import { Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
 
@@ -10,16 +11,37 @@ const FORMS = {
   courses: {
     one: 'course', title: (r) => r.title, sub: (r) => `${money(r.price)}${r.published ? '' : ' · hidden'}`,
     fields: [['title', 'Title'], ['slug', 'Web address name', 'text', 'Leave empty to create it from the title'],
-      ['category', 'Category'], ['instructor', 'Instructor'], ['modules', 'Number of modules', 'number'],
-      ['price', 'Price (BDT)', 'number'], ['summary', 'Short summary'], ['description', 'Full description', 'area'],
-      ['image', 'Image link', 'text', 'Starts with https:// or /images/'], ['rating', 'Rating (0 to 5)', 'number'],
-      ['reviews', 'Number of reviews', 'number'], ['published', 'Show on website', 'checkbox']],
+      ['category', 'Category'], ['price', 'Price (BDT)', 'number'],
+      ['duration', 'Length of the course', 'text', 'For example: 12 weeks, 36 live classes'],
+      ['summary', 'Short summary'], ['image', 'Image link', 'text', 'Starts with https:// or /images/'],
+      ['intro_video', 'Intro video link', 'text', 'YouTube or Vimeo. It replaces the image on the course page'],
+      ['outcomes', 'What students will learn', 'area', 'One point on each line'],
+      ['includes', 'What the course includes', 'area', 'One point on each line'],
+      ['syllabus', 'Class plan', 'area', 'First line: the week or topic. Next lines: what you teach. Leave an empty line before the next one'],
+      ['requirements', 'What students need', 'area', 'One point on each line'],
+      ['description', 'Full description', 'area'],
+      ['audience', 'Who the course is for', 'area', 'One point on each line'],
+      ['instructor', 'Teacher name'], ['teacher_bio', 'About the teacher', 'area', 'Experience, your own IELTS score, how you teach'],
+      ['teacher_photo', 'Teacher photo link', 'text', 'Starts with https:// or /images/'],
+      ['faq', 'Common questions', 'area', 'First line: the question. Next lines: the answer. Leave an empty line before the next question'],
+      ['modules', 'Number of modules', 'number', '0 hides it'], ['rating', 'Rating (0 to 5)', 'number'],
+      ['reviews', 'Number of reviews', 'number', '0 hides the rating. Only use real reviews'], ['published', 'Show on website', 'checkbox']],
+  },
+  batches: {
+    one: 'batch', title: (r) => `${r.name}: ${plainDay(r.starts_on)}`,
+    sub: (r) => [r.schedule, r.seats ? `${r.seats} seats` : 'No seat limit', !r.join_url && 'no class link yet', !r.published && 'closed for joining'].filter(Boolean).join(' · '),
+    fields: [['name', 'Batch name', 'text', 'For example: Batch 1'], ['starts_on', 'First class', 'date', 'People can join until this day'],
+      ['schedule', 'Class days and time', 'text', 'For example: Sat, Mon, Wed, 9:00 PM to 10:30 PM'],
+      ['seats', 'Seats', 'number', '0 means no limit'],
+      ['join_url', 'Live class link', 'text', 'Zoom or Google Meet. Only students who paid see it'],
+      ['lms_url', 'Exercises and tests link', 'text', 'Moodle. Only students who paid see it'],
+      ['note', 'Message to the students', 'text', 'Shown above the class link'], ['published', 'Open for joining', 'checkbox']],
   },
   lessons: {
-    one: 'lesson', title: (r) => `${r.position}. ${r.title}`, sub: (r) => (r.is_preview ? 'Free preview' : ''),
+    one: 'material', title: (r) => `${r.position}. ${r.title}`, sub: () => '',
     fields: [['title', 'Title'], ['position', 'Order in the list', 'number'],
       ['video_url', 'Video link', 'text', 'YouTube (unlisted) or Vimeo link'],
-      ['content', 'Lesson text', 'area'], ['is_preview', 'Free preview (visible before buying)', 'checkbox']],
+      ['content', 'Text', 'area']],
   },
   offers: {
     one: 'offer', title: (r) => r.title,
@@ -45,6 +67,12 @@ const FORMS = {
 function Editor({ table, row, extra, onClose }) {
   const { one, fields } = FORMS[table];
   const courses = useApi(table === 'offers' ? '/admin/courses' : null);
+  const [filled, setFilled] = useState('');
+  const fillDraft = (e) => {
+    const boxes = Object.entries(courseDraft).map(([key, text]) => [e.target.form.elements[key], text]).filter(([box]) => !box.value.trim());
+    for (const [box, text] of boxes) box.value = text;
+    setFilled(boxes.length ? `${boxes.length} boxes filled. Read them before you save.` : 'No box is empty.');
+  };
   const f = useForm(async (v) => {
     await api(`/admin/${table}${row.id ? `/${row.id}` : ''}`, row.id ? 'PUT' : 'POST', { ...v, ...extra });
     onClose(true);
@@ -52,6 +80,12 @@ function Editor({ table, row, extra, onClose }) {
   return (
     <form className="panel" onSubmit={f.onSubmit}>
       <h2>{row.id ? 'Edit' : 'New'} {one}</h2>
+      {table === 'courses' && (
+        <div className="row-actions draft">
+          <button type="button" onClick={fillDraft}>Fill the empty boxes with suggested text</button>
+          <span>{filled || 'Read it and change it before you save.'}</span>
+        </div>
+      )}
       {fields.map(([key, label, type = 'text', hint]) => (type === 'checkbox' ? (
         <label key={key} className="check"><input type="checkbox" name={key} value="1" defaultChecked={row.id ? !!row[key] : key === 'published'} /> {label}</label>
       ) : type === 'course' ? (
@@ -67,7 +101,7 @@ function Editor({ table, row, extra, onClose }) {
         <Field key={key} label={label} name={key} hint={hint} defaultValue={type === 'datetime-local' && row[key] ? toBd(row[key]) : row[key] ?? ''}
           {...(type === 'area' ? { area: true } : { type })}
           {...(type === 'number' ? { min: 0, step: key === 'rating' ? 0.1 : 1 } : {})}
-          required={key === fields[0][0] || key === 'price' || key === 'ends_at' || key === 'meaning'} />
+          required={key === fields[0][0] || key === 'price' || key === 'ends_at' || key === 'starts_on' || key === 'meaning'} />
       )))}
       <Result form={f} />
       <div className="actions">
@@ -81,15 +115,16 @@ function Editor({ table, row, extra, onClose }) {
 function Manager({ table, course }) {
   const { data, error, reload } = useApi(`/admin/${table}${course ? `?course_id=${course.id}` : ''}`);
   const [row, setRow] = useState(null);
-  const [lessonsOf, setLessonsOf] = useState(null);
+  const [inside, setInside] = useState(null); // { of: course, table: 'batches' or 'lessons' }
   const [problem, setProblem] = useState('');
   const { one, title, sub, link } = FORMS[table];
-  if (lessonsOf) {
+  if (inside) {
     return (
       <>
-        <button type="button" className="btn line" onClick={() => setLessonsOf(null)}>Back to courses</button>
-        <h2>{lessonsOf.title}: lessons</h2>
-        <Manager table="lessons" course={lessonsOf} />
+        <button type="button" className="btn line" onClick={() => setInside(null)}>Back to courses</button>
+        <h2>{inside.of.title}: {inside.table === 'lessons' ? 'class materials' : 'batches'}</h2>
+        {inside.table === 'lessons' && <p>Extra notes or videos for your students. Live classes do not need any.</p>}
+        <Manager table={inside.table} course={inside.of} />
       </>
     );
   }
@@ -111,7 +146,13 @@ function Manager({ table, course }) {
           <li key={r.id}>
             <div><b>{title(r)}</b><small>{sub(r)}</small></div>
             {link && <a href={link(r)} target="_blank" rel="noreferrer">Open page</a>}
-            {table === 'courses' && <button type="button" onClick={() => setLessonsOf(r)}>Lessons</button>}
+            {table === 'courses' && (
+              <>
+                <a href={`/courses/${r.slug}`} target="_blank" rel="noreferrer">Open page</a>
+                <button type="button" onClick={() => setInside({ of: r, table: 'batches' })}>Batches</button>
+                <button type="button" onClick={() => setInside({ of: r, table: 'lessons' })}>Materials</button>
+              </>
+            )}
             <button type="button" onClick={() => setRow(r)}>Edit</button>
             <button type="button" className="danger" onClick={() => remove(r)}>Delete</button>
           </li>
@@ -157,6 +198,11 @@ function CrmStatus() {
 
 function Orders() {
   const [problem, setProblem] = useState('');
+  const batches = useApi('/admin/batches').data || [];
+  const move = async (id, batch_id, reload) => {
+    try { await api(`/admin/orders/${id}/batch`, 'PUT', { batch_id }); setProblem(''); } catch (e) { setProblem(e.message); }
+    reload();
+  };
   const set = async (id, status, reload) => {
     try { await api(`/admin/orders/${id}`, 'PUT', { status }); setProblem(''); reload(); } catch (e) { setProblem(e.message); }
   };
@@ -167,7 +213,15 @@ function Orders() {
       {problem && <p className="note bad" role="alert">{problem}</p>}
       <Table url="/admin/orders" head={['Student', 'Course', 'Payment', 'Date', 'Status', 'Action']} row={(o, reload) => [
         <><b>{o.name}</b><small>{o.email}</small><small>{o.phone}</small></>,
-        o.title,
+        <>
+          {o.title}
+          {batches.some((b) => b.course_id === o.course_id) && (
+            <select className="batch-pick" aria-label={`Batch for ${o.name}`} value={o.batch_id} onChange={(e) => move(o.id, Number(e.target.value), reload)}>
+              <option value="0">No batch yet</option>
+              {batches.filter((b) => b.course_id === o.course_id).map((b) => <option key={b.id} value={b.id}>{b.name}: {plainDay(b.starts_on)}</option>)}
+            </select>
+          )}
+        </>,
         <><b>{money(o.amount)}</b><small>{o.method} from {o.sender_number}</small><small>TrxID {o.trx_id}</small>{o.offer && <small>Offer: {o.offer}</small>}</>,
         day(o.created_at),
         <span className={`badge ${o.status}`}>{o.status}</span>,

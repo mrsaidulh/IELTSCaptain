@@ -62,6 +62,47 @@ test('student buys a course and it unlocks only after approval', async () => {
   assert.equal((await admin('DELETE', `/admin/courses/${course.id}`)).status, 409);
 });
 
+test('a batch shows its seats, keeps its class links private and follows the order', async () => {
+  const admin = client();
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const { data: course } = await admin('POST', '/admin/courses', { title: 'Live Course', price: 900, published: true, outcomes: 'One\nTwo' });
+  const batch = { course_id: course.id, name: 'Batch 1', starts_on: '2099-01-05', schedule: 'Sat, 9 PM', seats: 1, published: true,
+    join_url: 'https://zoom.example.com/secret', lms_url: 'https://learn.example.com/secret' };
+  const { data: b } = await admin('POST', '/admin/batches', batch);
+  await admin('POST', '/admin/batches', { ...batch, name: 'Old', starts_on: '2020-01-05' });
+  await admin('POST', '/admin/batches', { ...batch, name: 'Closed', published: false });
+  assert.equal((await admin('POST', '/admin/batches', { ...batch, starts_on: '2099-02-31' })).status, 400);
+  assert.equal((await admin('POST', '/admin/batches', { ...batch, join_url: 'javascript:alert(1)' })).status, 400);
+
+  const s = await student('batch@example.com');
+  let page = (await s('GET', '/courses/live-course')).data;
+  assert.equal(page.outcomes, 'One\nTwo');
+  assert.deepEqual(page.batches, [{ id: b.id, name: 'Batch 1', starts_on: '2099-01-05', schedule: 'Sat, 9 PM', seats_left: 1 }]);
+
+  const order = await s('POST', '/orders', pay(course.id, 'BATCH12345', { batch_id: b.id }));
+  assert.equal(order.status, 201);
+  page = (await s('GET', '/courses/live-course')).data;
+  assert.equal(page.batches[0].seats_left, 0);
+  assert.equal(JSON.stringify(page).includes('secret'), false); // not before the payment is approved
+
+  await admin('PUT', `/admin/orders/${order.data.id}`, { status: 'approved' });
+  assert.equal((await s('GET', '/courses/live-course')).data.myBatch.join_url, batch.join_url);
+  assert.equal((await s('GET', '/my/orders')).data[0].schedule, 'Sat, 9 PM');
+  assert.equal(JSON.stringify((await client()('GET', '/courses/live-course')).data).includes('secret'), false);
+  assert.equal((await admin('DELETE', `/admin/batches/${b.id}`)).status, 409);
+
+  // The admin can move a student, but not into another course's batch
+  const { data: other } = await admin('POST', '/admin/batches', { ...batch, course_id: 2 });
+  assert.equal((await admin('PUT', `/admin/orders/${order.data.id}/batch`, { batch_id: other.id })).status, 400);
+  assert.equal((await admin('PUT', `/admin/orders/${order.data.id}/batch`, { batch_id: 0 })).status, 200);
+  assert.equal((await s('GET', '/courses/live-course')).data.myBatch, null);
+  assert.equal((await s('PUT', `/admin/orders/${order.data.id}/batch`, { batch_id: b.id })).status, 403);
+
+  // Someone who paid while the last seat went is not turned away
+  const late = await student('late@example.com');
+  assert.equal((await late('POST', '/orders', pay(course.id, 'BATCH99999', { batch_id: b.id }))).status, 201);
+});
+
 test('a transaction ID cannot be used twice, and unset methods are refused', async () => {
   const s = await student('b@example.com');
   assert.equal((await s('POST', '/orders', pay(2, 'ABC12345'))).status, 409);

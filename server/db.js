@@ -50,6 +50,13 @@ const schema = (id, suffix) => [
     id ${id}, word VARCHAR(100) NOT NULL, type VARCHAR(30) NOT NULL DEFAULT '',
     topic VARCHAR(60) NOT NULL DEFAULT '', meaning VARCHAR(500) NOT NULL,
     example VARCHAR(500) NOT NULL DEFAULT '')`,
+  // Groups that start a live course together. starts_on is YYYY-MM-DD; seats 0 means no limit.
+  `CREATE TABLE IF NOT EXISTS batches (
+    id ${id}, course_id INT NOT NULL, name VARCHAR(120) NOT NULL, starts_on VARCHAR(10) NOT NULL,
+    schedule VARCHAR(200) NOT NULL DEFAULT '', seats INT NOT NULL DEFAULT 0,
+    join_url VARCHAR(500) NOT NULL DEFAULT '', lms_url VARCHAR(500) NOT NULL DEFAULT '',
+    note VARCHAR(500) NOT NULL DEFAULT '', published INT NOT NULL DEFAULT 1,
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE)`,
   // Webinar prices. ends_at is in milliseconds.
   `CREATE TABLE IF NOT EXISTS offers (
     id ${id}, slug VARCHAR(190) NOT NULL UNIQUE, title VARCHAR(190) NOT NULL,
@@ -67,6 +74,12 @@ const schema = (id, suffix) => [
 
 // Columns added after the first version. Databases made before that get them at the next start.
 const ADDED = [
+  ['orders', 'batch_id', 'INT NOT NULL DEFAULT 0'],
+  // The course page. TEXT cannot have a default in MySQL, so these start as NULL.
+  ...['outcomes', 'includes', 'syllabus', 'requirements', 'audience', 'teacher_bio', 'faq'].map((c) => ['courses', c, 'TEXT']),
+  ['courses', 'duration', "VARCHAR(120) NOT NULL DEFAULT ''"],
+  ['courses', 'intro_video', "VARCHAR(500) NOT NULL DEFAULT ''"],
+  ['courses', 'teacher_photo', "VARCHAR(500) NOT NULL DEFAULT ''"],
   ['orders', 'offer', "VARCHAR(190) NOT NULL DEFAULT ''"],
   ['users', 'password_changed_at', 'BIGINT NOT NULL DEFAULT 0'],
 ];

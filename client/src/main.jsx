@@ -15,7 +15,8 @@ import Home from './pages/Home.jsx';
 import Webinar from './pages/Webinar.jsx';
 import Offer from './pages/Offer.jsx';
 import Auth, { Forgot } from './pages/Auth.jsx';
-import { Checkout, Course, Courses, Dashboard } from './pages/Learning.jsx';
+import Course from './pages/Course.jsx';
+import { Checkout, Courses, Dashboard } from './pages/Learning.jsx';
 import { Blogs, Contact, Gallery, NotFound, Post, Vocabulary } from './pages/Content.jsx';
 
 const Admin = lazy(() => import('./pages/Admin.jsx'));
@@ -24,7 +25,7 @@ const Admin = lazy(() => import('./pages/Admin.jsx'));
 function Private({ admin, children }) {
   const { user } = useUser();
   const { pathname, search } = useLocation();
-  if (!user) return <Navigate to={search.includes('offer=') ? '/register' : '/login'} replace state={{ from: pathname + search }} />;
+  if (!user) return <Navigate to={/offer=|batch=/.test(search) ? '/register' : '/login'} replace state={{ from: pathname + search }} />;
   return admin && user.role !== 'admin' ? <Navigate to="/dashboard" replace /> : children;
 }
 

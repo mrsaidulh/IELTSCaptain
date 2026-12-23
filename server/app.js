@@ -144,6 +144,15 @@ export function createApp(db, env) {
     res.json(await db.all('SELECT * FROM courses WHERE published = 1 ORDER BY id'));
   });
 
+  // Batches people can still join: open, and not started yet in Bangladesh.
+  const openBatches = async (courseId) => {
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+    const rows = await db.all(`SELECT b.id, b.name, b.starts_on, b.schedule, b.seats,
+        (SELECT COUNT(*) FROM orders o WHERE o.batch_id = b.id AND o.status IN ('pending', 'approved')) AS taken
+      FROM batches b WHERE b.course_id = ? AND b.published = 1 AND b.starts_on >= ? ORDER BY b.starts_on, b.id`, [courseId, today]);
+    return rows.map(({ seats, taken, ...b }) => ({ ...b, seats_left: seats ? Math.max(0, seats - taken) : null }));
+  };
+
   app.get('/api/courses/:slug', async (req, res) => {
     const course = await db.get('SELECT * FROM courses WHERE slug = ?', [req.params.slug]);
     const owned = course ? await hasCourse(req.user, course.id) : false;
@@ -157,6 +166,11 @@ export function createApp(db, env) {
       ...course,
       owned,
       orderStatus: order?.status || null,
+      batches: await openBatches(course.id),
+      // The class links are only for students whose payment is approved.
+      myBatch: (req.user && await db.get(`SELECT b.name, b.starts_on, b.schedule, b.note, b.join_url, b.lms_url
+        FROM orders o JOIN batches b ON b.id = o.batch_id
+        WHERE o.user_id = ? AND o.course_id = ? AND o.status = 'approved' ORDER BY o.id DESC`, [req.user.id, course.id])) || null,
       // Paid material never leaves the server unless this person may see it.
       lessons: lessons.map((l) => {
         const open = owned || !!l.is_preview;
@@ -230,6 +244,8 @@ export function createApp(db, env) {
       "SELECT status FROM orders WHERE user_id = ? AND course_id = ? AND status IN ('pending', 'approved')", [req.user.id, course.id]);
     if (open) fail(409, open.status === 'approved' ? 'You already own this course.' : 'Your payment for this course is already being checked.');
     let { price } = course;
+    // A batch that filled up or closed meanwhile is still accepted: the money has already been sent.
+    const batch = await db.get('SELECT id FROM batches WHERE id = ? AND course_id = ?', [Number(req.body.batch_id) || 0, course.id]);
     const wanted = typeof req.body.offer === 'string' ? req.body.offer : '';
     if (wanted) {
       const offer = await db.get(`${OFFERS} AND o.slug = ? AND o.course_id = ?`, [wanted, course.id]);
@@ -239,8 +255,8 @@ export function createApp(db, env) {
     try {
       // The price always comes from the database, never from the browser.
       const { id } = await db.run(
-        'INSERT INTO orders (user_id, course_id, amount, method, sender_number, trx_id, offer) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [req.user.id, course.id, price, method, sender, trx, wanted]);
+        'INSERT INTO orders (user_id, course_id, amount, method, sender_number, trx_id, offer, batch_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [req.user.id, course.id, price, method, sender, trx, wanted, batch?.id || 0]);
       await crmSync.changed(req.user.id);
       res.status(201).json({ id, status: 'pending' });
     } catch (e) {
@@ -250,11 +266,12 @@ export function createApp(db, env) {
   });
 
   app.get('/api/my/orders', needUser, async (req, res) => {
-    res.json(await db.all(`SELECT o.id, o.amount, o.method, o.trx_id, o.status, o.created_at, c.title, c.slug, c.image,
+    res.json(await db.all(`SELECT o.id, o.amount, o.method, o.trx_id, o.status, o.created_at, c.title, c.slug, c.image, b.starts_on, b.schedule,
         (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
         (SELECT COUNT(*) FROM lesson_progress p JOIN lessons l ON l.id = p.lesson_id
           WHERE l.course_id = c.id AND p.user_id = o.user_id) AS done
-      FROM orders o JOIN courses c ON c.id = o.course_id WHERE o.user_id = ? ORDER BY o.id DESC`, [req.user.id]));
+      FROM orders o JOIN courses c ON c.id = o.course_id LEFT JOIN batches b ON b.id = o.batch_id
+      WHERE o.user_id = ? ORDER BY o.id DESC`, [req.user.id]));
   });
 
   app.put('/api/lessons/:id/done', needUser, async (req, res) => {
@@ -272,6 +289,14 @@ export function createApp(db, env) {
   admin.get('/orders', async (req, res) => {
     res.json(await db.all(`SELECT o.*, u.name, u.email, u.phone, c.title FROM orders o
       JOIN users u ON u.id = o.user_id JOIN courses c ON c.id = o.course_id ORDER BY o.id DESC`));
+  });
+  admin.put('/orders/:id/batch', async (req, res) => {
+    const order = await db.get('SELECT id, course_id FROM orders WHERE id = ?', [Number(req.params.id) || 0]);
+    if (!order) fail(404, 'Order not found.');
+    const batch = Number(req.body.batch_id) || 0;
+    if (batch && !(await db.get('SELECT id FROM batches WHERE id = ? AND course_id = ?', [batch, order.course_id]))) fail(400, 'That batch belongs to another course.');
+    await db.run('UPDATE orders SET batch_id = ? WHERE id = ?', [batch, order.id]);
+    res.json({ ok: true });
   });
   admin.put('/orders/:id', async (req, res) => {
     const id = Number(req.params.id) || 0;
@@ -304,9 +329,10 @@ export function createApp(db, env) {
       }
     };
     admin.get(`/${table}`, async (req, res) => {
-      res.json(table === 'lessons'
-        ? await db.all('SELECT * FROM lessons WHERE course_id = ? ORDER BY position, id', [Number(req.query.course_id) || 0])
-        : await db.all(`SELECT * FROM ${table} ORDER BY id DESC`));
+      const course = Number(req.query.course_id) || 0;
+      if (table === 'lessons') res.json(await db.all('SELECT * FROM lessons WHERE course_id = ? ORDER BY position, id', [course]));
+      else if (table === 'batches') res.json(await db.all(`SELECT * FROM batches ${course ? 'WHERE course_id = ?' : ''} ORDER BY starts_on DESC, id DESC`, course ? [course] : []));
+      else res.json(await db.all(`SELECT * FROM ${table} ORDER BY id DESC`));
     });
     admin.post(`/${table}`, async (req, res) => {
       const r = await save(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, readRow(table, req.body));
@@ -318,6 +344,9 @@ export function createApp(db, env) {
       res.json({ ok: true });
     });
     admin.delete(`/${table}/:id`, async (req, res) => {
+      if (table === 'batches' && await db.get('SELECT id FROM orders WHERE batch_id = ?', [Number(req.params.id) || 0])) {
+        fail(409, 'Students are in this batch. Close it for joining instead of deleting it.');
+      }
       try {
         await db.run(`DELETE FROM ${table} WHERE id = ?`, [Number(req.params.id) || 0]);
       } catch (e) {

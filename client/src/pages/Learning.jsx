@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { FaCheck, FaCirclePlay, FaLock } from 'react-icons/fa6';
-import { api, day, money, useApi } from '../api.js';
+import { api, day, money, plainDay, useApi } from '../api.js';
 import { useUser } from '../user.js';
-import { CourseCard, Field, Loading, PageTitle, Problem, Rating, Result, useForm } from '../ui.jsx';
+import { CourseCard, Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
 
 const METHOD = { bkash: 'bKash', nagad: 'Nagad' };
 const STATUS = { pending: 'Checking payment', approved: 'Active', rejected: 'Payment not found' };
@@ -24,112 +23,24 @@ export function Courses() {
   );
 }
 
-// Turns a normal YouTube or Vimeo link into one that can play inside the page.
-function embedUrl(url) {
-  try {
-    const u = new URL(url);
-    const host = u.hostname.replace(/^(www|m)\./, '');
-    const last = u.pathname.split('/').filter(Boolean).pop() || '';
-    if (host === 'youtu.be' || host === 'youtube.com' || host === 'youtube-nocookie.com') {
-      const id = u.searchParams.get('v') || last;
-      return /^[\w-]{11}$/.test(id) ? `https://www.youtube-nocookie.com/embed/${id}` : null;
-    }
-    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
-      const id = u.pathname.match(/\d{6,}/)?.[0];
-      return id ? `https://player.vimeo.com/video/${id}` : null;
-    }
-  } catch { /* not a link */ }
-  return null;
-}
-
-function Lesson({ lesson, owned, onChange }) {
-  const [error, setError] = useState('');
-  const src = embedUrl(lesson.video_url);
-  const toggle = async () => {
-    try {
-      await api(`/lessons/${lesson.id}/done`, 'PUT', { done: !lesson.done });
-      setError('');
-      onChange();
-    } catch (e) { setError(e.message); }
-  };
-  return (
-    <article className="lesson-view">
-      <h2>{lesson.title}</h2>
-      {src && <iframe src={src} title={lesson.title} allow="fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />}
-      {!src && lesson.video_url && <p><a href={lesson.video_url} target="_blank" rel="noreferrer">Open the lesson link</a></p>}
-      <p className="prose">{lesson.content}</p>
-      {owned && <button type="button" className={lesson.done ? 'btn line' : 'btn red'} onClick={toggle}>{lesson.done ? 'Completed. Mark as not done' : 'Mark as completed'}</button>}
-      {error && <p className="note bad" role="alert">{error}</p>}
-    </article>
-  );
-}
-
-export function Course() {
-  const { slug } = useParams();
-  const { data: c, error, reload } = useApi(`/courses/${slug}`);
-  const [openId, setOpenId] = useState(null);
-  if (error) return <Problem error={error} />;
-  if (!c) return <Loading />;
-  const playable = c.lessons.filter((l) => !l.locked);
-  const current = playable.find((l) => l.id === openId) || playable.find((l) => !l.done) || playable[0];
-  const done = c.lessons.filter((l) => l.done).length;
-  return (
-    <>
-      <PageTitle sub={c.summary}>{c.title}</PageTitle>
-      <div className="wrap course-page">
-        <div>
-          {current && <Lesson key={current.id} lesson={current} owned={c.owned} onChange={reload} />}
-          <h2>About this course</h2>
-          <p className="prose">{c.description}</p>
-        </div>
-        <aside>
-          <div className="panel">
-            {c.image && <img src={c.image} alt="" className="course-cover" />}
-            {c.owned ? <p><b>{done} of {c.lessons.length} lessons completed</b></p> : (
-              <>
-                <p className="price">{money(c.price)}</p>
-                {c.reviews > 0 && <Rating value={c.rating} reviews={c.reviews} />}
-                {c.orderStatus === 'pending'
-                  ? <p className="note good">We are checking your payment. The course unlocks as soon as it is confirmed.</p>
-                  : <Link to={`/checkout/${c.slug}`} className="btn red wide">Buy this course</Link>}
-              </>
-            )}
-          </div>
-          <div className="panel">
-            <h3>Lessons</h3>
-            <ol className="lesson-list">
-              {c.lessons.map((l) => (
-                <li key={l.id}>
-                  <button type="button" disabled={l.locked} aria-current={l.id === current?.id} onClick={() => setOpenId(l.id)}>
-                    {l.locked ? <FaLock aria-label="Locked" /> : l.done ? <FaCheck aria-label="Completed" /> : <FaCirclePlay aria-hidden="true" />}
-                    <span>{l.title}</span>
-                    {!c.owned && l.preview && <em>Free</em>}
-                  </button>
-                </li>
-              ))}
-            </ol>
-            {!c.lessons.length && <p>Lessons will be added soon.</p>}
-          </div>
-        </aside>
-      </div>
-    </>
-  );
-}
-
 export function Checkout() {
   const { slug } = useParams();
   const { user } = useUser();
-  const offerSlug = new URLSearchParams(useLocation().search).get('offer');
+  const query = new URLSearchParams(useLocation().search);
+  const offerSlug = query.get('offer');
   const offer = useApi(offerSlug && `/offers/${encodeURIComponent(offerSlug)}`);
   const course = useApi(`/courses/${slug}`);
   const methods = useApi('/payment-methods');
   const [picked, setPicked] = useState(null);
+  const [batchId, setBatchId] = useState(Number(query.get('batch')) || null);
   const c = course.data;
   const method = methods.data?.find((m) => m.id === picked) || methods.data?.[0];
   // Decided once, when the page opens: the price must not change while someone is paying.
   const o = offer.data?.course.slug === slug && offer.data.ends_at > offer.data.now ? offer.data : null;
   const price = o ? o.price : c?.price;
-  const f = useForm((v) => api('/orders', 'POST', { ...v, course_id: c.id, method: method.id, offer: o?.slug }));
+  const free = (c?.batches || []).filter((b) => b.seats_left !== 0);
+  const batch = free.find((b) => b.id === batchId) || free[0];
+  const f = useForm((v) => api('/orders', 'POST', { ...v, course_id: c.id, method: method.id, offer: o?.slug, batch_id: batch?.id }));
   const error = course.error || methods.error;
   if (error) return <Problem error={error} />;
   if (!c || !methods.data || (offerSlug && !offer.data && !offer.error)) return <Loading />;
@@ -145,6 +56,8 @@ export function Checkout() {
     );
   } else if (c.owned) {
     body = <div className="panel narrow"><p>You already have this course.</p><Link to={`/courses/${slug}`} className="btn red">Open course</Link></div>;
+  } else if (c.batches.length && !batch) {
+    body = <div className="panel narrow"><p>This batch is full. Please do not send money yet. Ask us about the next batch.</p><Link to="/contact" className="btn red">Contact us</Link></div>;
   } else if (!method) {
     body = <div className="panel narrow"><p>Online payment is not available yet. Please contact us to join this course.</p><Link to="/contact" className="btn red">Contact us</Link></div>;
   } else {
@@ -152,6 +65,17 @@ export function Checkout() {
       <form className="panel narrow" onSubmit={f.onSubmit}>
         {offerSlug && !o && <p className="note bad">The webinar offer has ended. This is the normal price.</p>}
         <div className="summary"><span>{c.title}{o && <small>Webinar price</small>}</span><b>{money(price)}</b></div>
+        {batch && (
+          <fieldset className="batches">
+            <legend>{free.length > 1 ? 'Choose your batch' : 'Your batch'}</legend>
+            {free.map((b) => (
+              <label key={b.id}>
+                {free.length > 1 && <input type="radio" checked={b.id === batch.id} onChange={() => setBatchId(b.id)} />}
+                <span><b>{plainDay(b.starts_on)}</b>{b.schedule && <small>{b.schedule}</small>}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         <fieldset className="methods">
           <legend>Payment method</legend>
           {methods.data.map((m) => (
@@ -194,9 +118,8 @@ export function Dashboard() {
                 <span className={`badge ${o.status}`}>{STATUS[o.status]}</span>
                 {o.status === 'approved' && (
                   <>
-                    <progress value={o.done} max={o.lessons || 1} aria-label="Course progress" />
-                    <p>{o.done} of {o.lessons} lessons completed</p>
-                    <Link to={`/courses/${o.slug}`} className="btn red">Continue learning</Link>
+                    {o.starts_on && <p>Starts {plainDay(o.starts_on)}{o.schedule && <><br />{o.schedule}</>}</p>}
+                    <Link to={`/courses/${o.slug}`} className="btn red">Open my class</Link>
                   </>
                 )}
                 {o.status === 'pending' && <p>TrxID {o.trx_id}, sent {day(o.created_at)}</p>}

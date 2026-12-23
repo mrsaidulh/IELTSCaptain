@@ -36,7 +36,12 @@ export function newPassword(body) {
 export const EDITABLE = {
   courses: [['slug', 'slug'], ['title', 'required', 190], ['category', 'text', 80], ['instructor', 'text', 120],
     ['modules', 'int'], ['summary', 'text', 500], ['description', 'text', 20000], ['price', 'int'],
-    ['image', 'url', 500], ['rating', 'rating'], ['reviews', 'int'], ['published', 'bool']],
+    ['image', 'url', 500], ['rating', 'rating'], ['reviews', 'int'], ['published', 'bool'],
+    ['duration', 'text', 120], ['intro_video', 'url', 500], ['outcomes', 'text', 5000], ['includes', 'text', 5000],
+    ['syllabus', 'text', 20000], ['requirements', 'text', 5000], ['audience', 'text', 5000],
+    ['teacher_bio', 'text', 5000], ['teacher_photo', 'url', 500], ['faq', 'text', 20000]],
+  batches: [['course_id', 'int'], ['name', 'required', 120], ['starts_on', 'date'], ['schedule', 'text', 200],
+    ['seats', 'int'], ['join_url', 'url', 500], ['lms_url', 'url', 500], ['note', 'text', 500], ['published', 'bool']],
   lessons: [['course_id', 'int'], ['title', 'required', 190], ['position', 'int'], ['video_url', 'url', 500],
     ['content', 'text', 20000], ['is_preview', 'bool']],
   offers: [['slug', 'slug'], ['title', 'required', 190], ['course_id', 'int'], ['price', 'price'], ['ends_at', 'time'],
@@ -60,6 +65,10 @@ export function readRow(table, body) {
     if (type === 'time') {
       const t = /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? Date.parse(`${v.slice(0, 16)}:00+06:00`) : NaN; // typed in Bangladesh time
       return t || fail(400, 'Please choose the date and time.');
+    }
+    if (type === 'date') {
+      const ok = /^\d{4}-\d\d-\d\d$/.test(v) && new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v);
+      return ok ? v : fail(400, 'Please choose the start date.');
     }
     if (type === 'slug') {
       const s = String(v || body.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

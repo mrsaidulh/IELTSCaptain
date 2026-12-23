@@ -36,3 +36,7 @@ export function useApi(url) {
 export const money = (n) => `${Number(n).toLocaleString('en-US')} BDT`;
 export const day = (s) => new Date(`${s.replace(' ', 'T')}Z`)
   .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** A date without a time, e.g. "2027-01-05" -> "Tue, 5 January 2027". */
+export const plainDay = (s) => new Date(`${s}T00:00:00Z`)
+  .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });

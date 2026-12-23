@@ -47,8 +47,8 @@ export async function seed(db, env) {
     for (const [i, [slug, title, summary]] of COURSES.entries()) {
       const { id } = await db.run(
         `INSERT INTO courses (slug, title, instructor, modules, summary, description, price, image, rating, reviews)
-         VALUES (?, ?, 'Saidul Hasan', 32, ?, ?, 14999, ?, 5, 89)`,
-        [slug, title, summary, `${summary}\n\nYou will study at your own pace with step-by-step lessons, and your progress is saved so you always know what comes next.`, `/images/course-${i + 1}.webp`]);
+         VALUES (?, ?, 'Saidul Hasan', 0, ?, ?, 14999, ?, 0, 0)`,
+        [slug, title, summary, `${summary}\n\nAll classes are live and online, so you can ask your teacher questions. You practise with exercises and tests between classes.`, `/images/course-${i + 1}.webp`]);
       for (const [p, [t, c, preview]] of LESSONS.entries()) {
         await db.run('INSERT INTO lessons (course_id, title, position, content, is_preview) VALUES (?, ?, ?, ?, ?)', [id, t, p + 1, c, preview]);
       }

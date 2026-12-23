@@ -194,7 +194,7 @@ export const CourseCard = ({ c }) => (
       <div className="course-meta">
         <img src="/images/instructor.webp" alt="" width="40" height="40" />
         <span>{c.instructor}</span>
-        <span className="modules"><FiBook aria-hidden="true" />{c.modules} {c.modules === 1 ? 'Module' : 'Modules'}</span>
+        {c.modules > 0 && <span className="modules"><FiBook aria-hidden="true" />{c.modules} {c.modules === 1 ? 'Module' : 'Modules'}</span>}
       </div>
       <p>{c.summary}</p>
       <div className="course-foot">
