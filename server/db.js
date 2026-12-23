@@ -71,6 +71,16 @@ const schema = (id, suffix) => [
     id ${id}, user_id INT NOT NULL, batch_id INT NOT NULL, device VARCHAR(60) NOT NULL, allowed INT NOT NULL, created_at BIGINT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE)`,
+  // Classes that are over, and the mark of each student: present, late or absent
+  `CREATE TABLE IF NOT EXISTS class_sessions (
+    id ${id}, batch_id INT NOT NULL, starts_at BIGINT NOT NULL, ends_at BIGINT NOT NULL,
+    extra INT NOT NULL DEFAULT 0, cancelled INT NOT NULL DEFAULT 0, UNIQUE (batch_id, starts_at),
+    FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS attendance (
+    session_id INT NOT NULL, user_id INT NOT NULL, status VARCHAR(10) NOT NULL,
+    joined_at BIGINT NOT NULL DEFAULT 0, edited INT NOT NULL DEFAULT 0, PRIMARY KEY (session_id, user_id),
+    FOREIGN KEY (session_id) REFERENCES class_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS login_history (
     id ${id}, user_id INT NOT NULL, kind VARCHAR(10) NOT NULL, ip VARCHAR(45) NOT NULL, device VARCHAR(60) NOT NULL,
     status VARCHAR(10) NOT NULL, created_at BIGINT NOT NULL,
@@ -105,6 +115,9 @@ const schema = (id, suffix) => [
 
 // Columns added after the first version. Databases made before that get them at the next start.
 const ADDED = [
+  // Attendance is done up to here, and when an extra class was opened by hand
+  ['batches', 'marked_to', 'BIGINT NOT NULL DEFAULT 0'],
+  ['batches', 'extra_from', 'BIGINT NOT NULL DEFAULT 0'],
   ['users', 'locked', 'INT NOT NULL DEFAULT 0'],
   ['class_joins', 'ip', "VARCHAR(45) NOT NULL DEFAULT ''"],
   ['batches', 'ends_on', "VARCHAR(10) NOT NULL DEFAULT ''"],

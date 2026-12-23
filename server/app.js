@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { createCrmSync } from './crmSync.js';
 import { createActivity, visitorIp } from './activity.js';
+import { createAttendance, MARKS } from './attendance.js';
 import { classState, daysText, scheduleText, timeText } from './classTime.js';
 import { createDevices, deviceName } from './devices.js';
 import { createPasswordReset } from './passwordReset.js';
@@ -59,6 +60,7 @@ export function createApp(db, env) {
   const cookie = { httpOnly: true, sameSite: 'lax', secure: prod, path: '/' };
   const devices = createDevices(db, env, cookie, crmSync.sendResetCode);
   const activity = createActivity(db, devices);
+  const attendance = createAttendance(db);
   const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role });
   const signIn = async (req, res, user, kind) => {
     await activity.log(req, user, kind);
@@ -351,6 +353,7 @@ export function createApp(db, env) {
     }
   });
 
+  app.get('/api/my/attendance', needUser, async (req, res) => res.json(await attendance.of(req.user.id)));
   app.get('/api/my/orders', needUser, async (req, res) => {
     const orders = await db.all(`SELECT o.id, o.course_id, o.amount, o.method, o.trx_id, o.status, o.created_at, c.title, c.slug, c.image, b.starts_on, b.schedule,
         (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
@@ -462,7 +465,9 @@ export function createApp(db, env) {
         (SELECT MAX(p.done_at) FROM lesson_progress p WHERE p.user_id = u.id) AS last_lesson,
         (SELECT GROUP_CONCAT(b.name) FROM orders o JOIN batches b ON b.id = o.batch_id WHERE o.user_id = u.id AND o.status = 'approved') AS batches,
         (SELECT d.name FROM student_devices d WHERE d.user_id = u.id) AS device,
-        (SELECT MAX(h.created_at) FROM login_history h WHERE h.user_id = u.id AND h.kind IN ('login', 'register', 'reset')) AS last_login
+        (SELECT MAX(h.created_at) FROM login_history h WHERE h.user_id = u.id AND h.kind IN ('login', 'register', 'reset')) AS last_login,
+        (SELECT COUNT(*) FROM attendance a JOIN class_sessions s ON s.id = a.session_id WHERE a.user_id = u.id AND s.cancelled = 0) AS classes,
+        (SELECT COUNT(*) FROM attendance a JOIN class_sessions s ON s.id = a.session_id WHERE a.user_id = u.id AND s.cancelled = 0 AND a.status <> 'absent') AS attended
       FROM users u WHERE u.role = 'student' ORDER BY u.id DESC`));
   });
   admin.get('/students/:id', async (req, res) => {
@@ -479,6 +484,7 @@ export function createApp(db, env) {
       student, orders,
       device: (await db.get('SELECT name, moves, moves_since FROM student_devices WHERE user_id = ?', [student.id])) || null,
       history: await activity.of(student.id),
+      attendance: await attendance.of(student.id),
       courses: [...own].map(([id, o]) => ({
         id, title: o.title, order_id: o.id, batch_id: o.batch_id,
         // done_at is 0 for lessons finished before the date was kept
@@ -507,7 +513,21 @@ export function createApp(db, env) {
   });
   admin.post('/batches/:id/open', async (req, res) => {
     const b = await findBatch(req);
-    await db.run('UPDATE batches SET opened_until = ? WHERE id = ?', [req.body.open ? Date.now() + 3 * 3600_000 : 0, b.id]);
+    await attendance.open(b, !!req.body.open);
+    res.json({ ok: true });
+  });
+  admin.get('/batches/:id/attendance', async (req, res) => {
+    const b = await findBatch(req);
+    await attendance.update();
+    res.json({ name: b.name, schedule: b.schedule, classes: await attendance.register(b.id) });
+  });
+  admin.put('/classes/:id', async (req, res) => {
+    if (!await attendance.cancel(Number(req.params.id) || 0, !!req.body.cancelled)) fail(404, 'Class not found.');
+    res.json({ ok: true });
+  });
+  admin.put('/classes/:id/students/:user', async (req, res) => {
+    if (!MARKS.includes(req.body.status)) fail(400, 'Choose present, late or absent.');
+    if (!await attendance.mark(Number(req.params.id) || 0, Number(req.params.user) || 0, req.body.status)) fail(404, 'This student is not on the list of that class.');
     res.json({ ok: true });
   });
   admin.post('/batches/:id/zoom', async (req, res) => {
@@ -564,11 +584,13 @@ export function createApp(db, env) {
       const values = readRow(table, req.body);
       const r = await save(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, values);
       await describe(r.id, values);
+      if (table === 'batches') await attendance.update();
       res.status(201).json({ id: r.id });
     });
     admin.put(`/${table}/:id`, async (req, res) => {
       const values = readRow(table, req.body);
       const id = Number(req.params.id) || 0;
+      if (table === 'batches') await attendance.update(); // classes that are over keep the old times
       await save(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...values, id]);
       await describe(id, values);
       res.json({ ok: true });

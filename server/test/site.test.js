@@ -654,3 +654,86 @@ test('the admin can lock a student and set a new password', async () => {
   assert.deepEqual(history.map((h) => h.kind), ['login', 'wrong', 'password', 'login', 'unlock', 'wrong', 'locked', 'lock', 'register']);
   assert.equal(JSON.stringify(history).includes('new-password-1'), false);
 });
+
+test('attendance is marked when a class ends, and the admin can correct it', async () => {
+  const { createAttendance } = await import('../attendance.js');
+  const attendance = createAttendance(db);
+  const at = await listen(createApp(db, env));
+  const admin = browser(at);
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const { data: course } = await admin('POST', '/admin/courses', { title: 'Register Course', price: 900, published: true });
+  const times = { course_id: course.id, name: 'R20', starts_on: '2020-01-04', class_days: '6,1,3', class_time: '21:00', class_minutes: 120, seats: 30, published: true };
+  const { data: batch } = await admin('POST', '/admin/batches', times);
+  const ids = {};
+  for (const name of ['Early', 'Slow', 'Away', 'Blocked', 'Shut']) {
+    const s = browser(at);
+    await s('POST', '/register', { name, email: `${name}@register.example.com`, phone: '01711111111', password: 'password123' });
+    ids[name] = (await db.get('SELECT id FROM users WHERE email = ?', [`${name.toLowerCase()}@register.example.com`])).id;
+    assert.equal((await admin('POST', '/admin/enrol', { user_id: ids[name], course_id: course.id, batch_id: batch.id, amount: '900', method: 'cash' })).status, 201);
+  }
+  await admin('PUT', `/admin/students/${ids.Shut}/lock`, { locked: true });
+  const register = async () => (await admin('GET', `/admin/batches/${batch.id}/attendance`)).data.classes;
+  assert.deepEqual(await register(), []); // the years before the batch was added are not missed classes
+
+  // Two classes in the past: Saturday 4 and Monday 6 January 2025
+  const bd = (s) => Date.parse(`${s}+06:00`);
+  const join = (id, time, allowed = 1) => db.run('INSERT INTO class_joins (user_id, batch_id, device, allowed, created_at) VALUES (?, ?, ?, ?, ?)', [id, batch.id, 'x', allowed, bd(time)]);
+  const markedTo = (time) => db.run('UPDATE batches SET marked_to = ? WHERE id = ?', [bd(time), batch.id]);
+  await join(ids.Early, '2025-01-04T20:50:00');
+  await join(ids.Early, '2025-01-04T21:40:00'); // came back after a lost connection: still present
+  await join(ids.Slow, '2025-01-04T21:11:00');
+  await join(ids.Blocked, '2025-01-04T21:00:00', 0);
+  await join(ids.Away, '2025-01-04T20:00:00'); // too early to be this class
+  await markedTo('2025-01-04T12:00:00');
+  await attendance.update(bd('2025-01-04T22:59:00'));
+  assert.equal((await db.all('SELECT id FROM class_sessions WHERE batch_id = ?', [batch.id])).length, 0); // still going on
+  await attendance.update(bd('2025-01-06T23:00:00'));
+  await markedTo('2025-01-04T12:00:00');
+  await attendance.update(bd('2025-01-06T23:00:00')); // twice changes nothing
+  await db.run('UPDATE batches SET marked_to = ?', [Date.now()]);
+  let classes = await register();
+  assert.deepEqual(classes.map((c) => c.starts_at), [bd('2025-01-06T21:00:00'), bd('2025-01-04T21:00:00')]);
+  const marks = (c) => Object.fromEntries(c.marks.map((m) => [m.name, m.status]));
+  assert.deepEqual(marks(classes[1]), { Early: 'present', Slow: 'late', Away: 'absent', Blocked: 'absent' });
+
+  // Corrections
+  const put = (c, who, status) => admin('PUT', `/admin/classes/${c.id}/students/${who}`, { status });
+  assert.equal((await put(classes[1], ids.Away, 'present')).status, 200);
+  assert.equal((await put(classes[1], ids.Away, 'present')).status, 200); // the same again is no error in MySQL either
+  assert.equal((await put(classes[1], ids.Away, 'asleep')).status, 400);
+  assert.equal((await put(classes[1], ids.Shut, 'present')).status, 404);
+  await markedTo('2025-01-04T12:00:00');
+  await attendance.update(bd('2025-01-06T23:00:00'));
+  await db.run('UPDATE batches SET marked_to = ?', [Date.now()]);
+  assert.equal(marks((await register())[1]).Away, 'present'); // a correction is kept
+  assert.equal((await admin('PUT', `/admin/classes/${classes[0].id}`, { cancelled: true })).status, 200);
+
+  // The student sees only their own, without the cancelled class
+  const s = browser(at);
+  await s('POST', '/login', { email: 'away@register.example.com', password: 'password123' });
+  const mine = (await s('GET', '/my/attendance')).data;
+  assert.deepEqual(mine.map((m) => [m.status, m.batch, m.course]), [['present', 'R20', 'Register Course']]);
+  assert.equal((await s('GET', `/admin/batches/${batch.id}/attendance`)).status, 403);
+  assert.equal((await put.call(null, classes[1], 0, 'present')).status, 404);
+  assert.equal((await s('PUT', `/admin/classes/${classes[1].id}/students/${ids.Away}`, { status: 'present' })).status, 403);
+  const row = (await admin('GET', '/admin/students')).data.find((x) => x.id === ids.Away);
+  assert.deepEqual([row.attended, row.classes], [1, 1]);
+  assert.equal((await admin('GET', `/admin/students/${ids.Away}`)).data.attendance.length, 1);
+
+  // An extra class counts only when somebody came
+  const b = await db.get('SELECT * FROM batches WHERE id = ?', [batch.id]);
+  const friday = bd('2025-01-10T10:00:00');
+  await markedTo('2025-01-10T09:00:00');
+  await attendance.open(b, true, friday);
+  await attendance.open(b, false, friday + 60_000);
+  await attendance.update(friday + 120_000);
+  assert.equal((await db.all('SELECT id FROM class_sessions WHERE batch_id = ?', [batch.id])).length, 2);
+  await attendance.open(b, true, friday + 180_000);
+  await join(ids.Slow, '2025-01-10T10:30:00');
+  await attendance.open(b, false, friday + 3600_000);
+  await attendance.update(friday + 3660_000);
+  await db.run('UPDATE batches SET marked_to = ?', [Date.now()]);
+  classes = await register();
+  assert.equal(classes[0].extra, 1);
+  assert.deepEqual(marks(classes[0]), { Early: 'absent', Slow: 'present', Away: 'absent', Blocked: 'absent' });
+});

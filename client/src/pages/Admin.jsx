@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, day, money, plainDay, useApi } from '../api.js';
+import { attendedText, MyAttendance, Register } from '../Attendance.jsx';
 import { courseDraft } from '../courseDraft.js';
 import { useUser } from '../user.js';
 import { Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
@@ -207,7 +208,9 @@ function Manager({ table, course }) {
   const [inside, setInside] = useState(null); // { of: course, table: 'batches' or 'lessons' }
   const [problem, setProblem] = useState('');
   const [listed, setListed] = useState(null); // the batch whose students are shown
+  const [register, setRegister] = useState(null); // the batch whose attendance is shown
   const { one, title, sub, link } = FORMS[table];
+  if (register) return <Register id={register} onClose={() => setRegister(null)} />;
   if (listed) return <ClassList id={listed} onClose={() => { setListed(null); reload(); }} />;
   if (inside) {
     return (
@@ -238,6 +241,7 @@ function Manager({ table, course }) {
             <div><b>{title(r)}</b><small>{sub(r)}</small></div>
             {link && <a href={link(r)} target="_blank" rel="noreferrer">Open page</a>}
             {table === 'batches' && <button type="button" onClick={() => setListed(r.id)}>Students</button>}
+            {table === 'batches' && <button type="button" onClick={() => setRegister(r.id)}>Attendance</button>}
             {table === 'courses' && (
               <>
                 <a href={`/courses/${r.slug}`} target="_blank" rel="noreferrer">Open page</a>
@@ -453,7 +457,7 @@ function Student({ id, onClose, note }) {
   const back = <button type="button" className="btn line" onClick={onClose}>Back to students</button>;
   if (error) return <>{back}<Problem error={error} /></>;
   if (!data) return <Loading />;
-  const { student: s, courses, orders, device, history } = data;
+  const { student: s, courses, orders, device, history, attendance } = data;
   if (adding) return <Enrol student={s} onClose={(saved) => { setAdding(false); if (saved) reload(); }} />;
   return (
     <>
@@ -493,6 +497,8 @@ function Student({ id, onClose, note }) {
           </div>
         );
       })}
+      <h2>Attendance</h2>
+      <MyAttendance rows={attendance} />
       <h2>Class device</h2>
       <div className="row-actions">
         {device ? (
@@ -534,9 +540,10 @@ function Students() {
   return (
     <>
       <button type="button" className="btn red" onClick={() => setAdding(true)}>Add a student</button>
-      <Table url="/admin/students" head={['Student', 'Batch', 'Last login', 'Class device', 'Courses', 'Lessons finished', 'Joined']} row={(s) => [
+      <Table url="/admin/students" head={['Student', 'Batch', 'Attendance', 'Last login', 'Class device', 'Courses', 'Lessons finished', 'Joined']} row={(s) => [
         <><button type="button" className="as-link" onClick={() => setOpen({ id: s.id })}>{s.name}</button>{!!s.locked && <> <span className="badge rejected">Locked</span></>}<small>{s.phone}</small><small>{s.email}</small></>,
         s.batches ? s.batches.split(',').map((b) => <small key={b}>{b}</small>) : '-',
+        s.classes ? attendedText(s.attended, s.classes) : '-',
         s.last_login ? clock(s.last_login) : '-',
         s.device || '-',
         s.courses,

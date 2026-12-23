@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { api, day, money, plainDay, useApi } from '../api.js';
+import { MyAttendance } from '../Attendance.jsx';
 import { useUser } from '../user.js';
 import { NextClass } from '../LiveClass.jsx';
 import { AccountForm, ResetForm } from './Auth.jsx';
@@ -153,6 +154,7 @@ const PAID_BY = { ...METHOD, cash: 'Cash', other: 'Other' };
 export function Dashboard() {
   const { user, setUser } = useUser();
   const { data, error, reload } = useApi('/my/orders');
+  const attendance = useApi('/my/attendance').data;
   const logout = async () => { await api('/logout', 'POST'); setUser(null); };
   if (error) return <Problem error={error} />;
   if (!data) return <Loading />;
@@ -181,6 +183,7 @@ export function Dashboard() {
               </li>
             ))}
           </ul>
+          {attendance && (attendance.length > 0 || device) && <><h2>My attendance</h2><MyAttendance rows={attendance} /></>}
           <h2>My payments</h2>
           {!data.length ? <p>You have no payments yet.</p> : (
             <ul className="payments">

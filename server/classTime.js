@@ -2,7 +2,7 @@
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const BD = 6 * 60 * MINUTE;
-const EARLY = 15 * MINUTE;
+export const EARLY = 15 * MINUTE;
 const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
@@ -33,4 +33,25 @@ function nextClass(b, now) {
     if (now < start + b.class_minutes * MINUTE) return start;
   }
   return null;
+}
+
+/** The classes by the timetable that ended after `from` and not later than `to`, as { start, end } */
+export function classesEnded(b, from, to) {
+  const found = [];
+  if (!days(b).length || !b.class_time) return found;
+  const last = Math.min(to + BD, b.ends_on ? Date.parse(`${b.ends_on}T00:00:00Z`) : Infinity);
+  const first = Math.max(Math.floor((from + BD) / DAY) * DAY - DAY, Date.parse(`${b.starts_on}T00:00:00Z`));
+  for (let day = first; day <= last; day += DAY) {
+    if (!days(b).includes(new Date(day).getUTCDay())) continue;
+    const start = day - BD + minutes(b.class_time) * MINUTE;
+    const end = start + b.class_minutes * MINUTE;
+    if (end > from && end <= to) found.push({ start, end });
+  }
+  return found;
+}
+
+/** Whether a class by the timetable is going on now, or its Join button is open already */
+export function classIsOn(b, now) {
+  const next = days(b).length && b.class_time ? nextClass(b, now) : null;
+  return next !== null && now >= next - EARLY;
 }
