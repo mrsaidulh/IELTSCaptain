@@ -84,7 +84,7 @@ export function AdminLogin() {
             <button type="button" className="btn red wide" onClick={logout}>Log out and use the admin account</button>
           </>
         ) : <AccountForm mode="login" />}
-        <p className="switch"><Link to={user ? '/dashboard' : '/login'}>{user ? 'Go to My Courses' : 'Student login'}</Link></p>
+        <p className="switch"><Link to={user ? '/dashboard' : '/login'}>{user ? 'Go to My Dashboard' : 'Student login'}</Link></p>
       </div>
     </>
   );

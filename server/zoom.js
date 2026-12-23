@@ -80,7 +80,9 @@ export function createZoom(db, env) {
       if (![2, 8].includes(type)) return problem({ type });
       await call('PATCH', path, {
         settings: {
-          approval_type: 1, ...(type === 8 && { registration_type: 1 }), allow_multiple_devices: false, waiting_room: true,
+          approval_type: 1, ...(type === 8 && { registration_type: 1 }), allow_multiple_devices: false, 
+          // Students go straight in: their link is personal, so there is nobody to check at the door.
+          waiting_room: false, join_before_host: false, meeting_authentication: false,
           registrants_email_notification: false, registrants_confirmation_email: false,
         },
       });

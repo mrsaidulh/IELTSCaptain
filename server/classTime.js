@@ -13,18 +13,22 @@ const days = (b) => (b.class_days || '').split(',').filter(Boolean).map(Number);
 export const scheduleText = (b) => [...days(b).sort((x, y) => (x + 1) % 7 - (y + 1) % 7).map((d) => NAMES[d]),
   `${clock(minutes(b.class_time))} to ${clock(minutes(b.class_time) + b.class_minutes)}`].join(', ');
 
-/** Whether students can go in now, and if not, in how many milliseconds. */
+/** Whether students can go in now, and when the class starts that is going on or comes next. */
 export function classState(b, now = Date.now()) {
-  if (b.opened_until > now) return { open: true, opensIn: 0 };
-  if (!days(b).length || !b.class_time) return { open: true, opensIn: 0 }; // no times saved, so nothing to wait for
+  if (!days(b).length || !b.class_time) return { open: true, nextAt: null }; // no times saved, so nothing to wait for
+  const nextAt = nextClass(b, now);
+  return { open: b.opened_until > now || (nextAt !== null && now >= nextAt - EARLY), nextAt };
+}
+
+function nextClass(b, now) {
+  const last = b.ends_on ? Date.parse(`${b.ends_on}T00:00:00Z`) : Infinity;
   // From yesterday, because a late class can end after midnight
   const yesterday = Math.floor((now + BD) / DAY) * DAY - DAY;
   const first = Math.max(yesterday, Date.parse(`${b.starts_on}T00:00:00Z`));
-  for (let day = first; day <= first + 8 * DAY; day += DAY) {
+  for (let day = first; day <= Math.min(first + 8 * DAY, last); day += DAY) {
     if (!days(b).includes(new Date(day).getUTCDay())) continue;
     const start = day - BD + minutes(b.class_time) * MINUTE;
-    if (now >= start + b.class_minutes * MINUTE) continue;
-    return { open: now >= start - EARLY, opensIn: Math.max(0, start - EARLY - now) };
+    if (now < start + b.class_minutes * MINUTE) return start;
   }
-  return { open: false, opensIn: null };
+  return null;
 }

@@ -40,7 +40,7 @@ export const EDITABLE = {
     ['duration', 'text', 120], ['intro_video', 'url', 500], ['outcomes', 'text', 5000], ['includes', 'text', 5000],
     ['syllabus', 'text', 20000], ['requirements', 'text', 5000], ['audience', 'text', 5000],
     ['teacher_bio', 'text', 5000], ['teacher_photo', 'url', 500], ['faq', 'text', 20000]],
-  batches: [['course_id', 'int'], ['name', 'required', 120], ['starts_on', 'date'],
+  batches: [['course_id', 'int'], ['name', 'required', 120], ['starts_on', 'date'], ['ends_on', 'lastday'],
     ['class_days', 'days'], ['class_time', 'clock'], ['class_minutes', 'length'],
     ['seats', 'int'], ['join_url', 'url', 500], ['lms_url', 'url', 500], ['note', 'text', 500], ['published', 'bool']],
   lessons: [['course_id', 'int'], ['title', 'required', 190], ['position', 'int'], ['video_url', 'url', 500],
@@ -70,9 +70,11 @@ export function readRow(table, body) {
     if (type === 'days') return /^[0-6](,[0-6])*$/.test(v) ? [...new Set(v.split(','))].join(',') : fail(400, 'Please choose the class days.');
     if (type === 'clock') return /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : fail(400, 'Please choose the time the class starts.');
     if (type === 'length') return Number.isInteger(Number(v)) && v >= 15 && v <= 600 ? Number(v) : fail(400, 'Please enter how long a class is, from 15 to 600 minutes.');
-    if (type === 'date') {
+    if (type === 'lastday' && !v) return '';
+    if (type === 'lastday' && v < body.starts_on) fail(400, 'The last class cannot be before the first one.');
+    if (type === 'date' || type === 'lastday') {
       const ok = /^\d{4}-\d\d-\d\d$/.test(v) && new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v);
-      return ok ? v : fail(400, 'Please choose the start date.');
+      return ok ? v : fail(400, 'Please choose a correct date.');
     }
     if (type === 'slug') {
       const s = String(v || body.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

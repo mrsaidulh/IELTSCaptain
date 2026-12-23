@@ -34,7 +34,7 @@ export function Header({ slim }) {
         <div className="header-actions">
           <Link to={account} className="icon-link" aria-label={user ? 'My account' : 'Log in'}><FaUser /></Link>
           {user
-            ? <Link to={account} className="pill">{user.role === 'admin' ? 'Admin' : 'My Courses'}</Link>
+            ? <Link to={account} className="pill">{user.role === 'admin' ? 'Admin' : 'Dashboard'}</Link>
             : <Link to="/register" className="pill">Registration</Link>}
           <button type="button" className="menu-btn" aria-expanded={open} aria-controls="menu"
             aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen(!open)}>

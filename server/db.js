@@ -101,6 +101,7 @@ const schema = (id, suffix) => [
 
 // Columns added after the first version. Databases made before that get them at the next start.
 const ADDED = [
+  ['batches', 'ends_on', "VARCHAR(10) NOT NULL DEFAULT ''"],
   ['batches', 'class_days', "VARCHAR(20) NOT NULL DEFAULT ''"],
   ['batches', 'class_time', "VARCHAR(5) NOT NULL DEFAULT ''"],
   ['batches', 'class_minutes', 'INT NOT NULL DEFAULT 0'],

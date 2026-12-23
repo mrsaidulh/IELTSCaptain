@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { api, day, money, plainDay, useApi } from '../api.js';
 import { useUser } from '../user.js';
+import { NextClass } from '../LiveClass.jsx';
 import { AccountForm, ResetForm } from './Auth.jsx';
 import { CourseCard, Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
 
 const METHOD = { bkash: 'bKash', nagad: 'Nagad' };
-const STATUS = { pending: 'Checking payment', approved: 'Active', rejected: 'Payment not found' };
+const PAYMENT = { pending: 'Checking', approved: 'Paid', rejected: 'Not found' };
 
 export function Courses() {
   const { data, error } = useApi('/courses');
@@ -98,7 +99,7 @@ function Payment() {
       <div className="panel narrow">
         <h2>Thank you, {user.name}!</h2>
         <p>We have your payment details. We will check them and unlock <b>{c.title}</b> for you.</p>
-        <Link to="/dashboard" className="btn red">Go to My Courses</Link>
+        <Link to="/dashboard" className="btn red">Go to My Dashboard</Link>
       </div>
     );
   } else if (c.owned) {
@@ -146,36 +147,66 @@ function Payment() {
   return <><PageTitle>Checkout</PageTitle>{body}</>;
 }
 
+const PAID_BY = { ...METHOD, cash: 'Cash', other: 'Other' };
+
+/** The student's own page: the next class, the courses, every payment and the account. */
 export function Dashboard() {
   const { user, setUser } = useUser();
-  const { data, error } = useApi('/my/orders');
+  const { data, error, reload } = useApi('/my/orders');
   const logout = async () => { await api('/logout', 'POST'); setUser(null); };
+  if (error) return <Problem error={error} />;
+  if (!data) return <Loading />;
+  const active = data.filter((o) => o.status === 'approved');
+  // The class that comes first is on top.
+  const classes = [...active].sort((a, b) => (b.batch?.open || 0) - (a.batch?.open || 0) || (a.batch?.nextAt || Infinity) - (b.batch?.nextAt || Infinity) || 0);
+  const device = active.find((o) => o.batch)?.batch;
   return (
     <>
-      <PageTitle sub={`Welcome, ${user.name}`}>My Courses</PageTitle>
-      <div className="wrap page">
-        {error ? <Problem error={error} /> : !data ? <Loading /> : !data.length ? (
-          <p className="state">You have no courses yet. <Link to="/courses">See our courses</Link></p>
-        ) : (
-          <div className="order-grid">
-            {data.map((o) => (
-              <article key={o.id} className="panel">
+      <PageTitle sub={`Welcome, ${user.name}`}>My Dashboard</PageTitle>
+      <div className="wrap page dash">
+        <div>
+          {classes.map((o) => <NextClass key={o.id} title={o.title} batch={o.batch} courseId={o.course_id} onChange={reload} />)}
+          <h2>My courses</h2>
+          {!active.length && <p>You have no open course yet. <Link to="/courses">See our courses</Link></p>}
+          <ul className="dash-courses">
+            {active.map((o) => (
+              <li key={o.id}>
                 <img src={o.image || '/images/about.webp'} alt="" />
-                <h3>{o.title}</h3>
-                <span className={`badge ${o.status}`}>{STATUS[o.status]}</span>
-                {o.status === 'approved' && (
-                  <>
-                    {o.starts_on && <p>Starts {plainDay(o.starts_on)}{o.schedule && <><br />{o.schedule}</>}</p>}
-                    <Link to={`/courses/${o.slug}`} className="btn red">Open my class</Link>
-                  </>
-                )}
-                {o.status === 'pending' && <p>TrxID {o.trx_id}, sent {day(o.created_at)}</p>}
-                {o.status === 'rejected' && <><p>We could not find TrxID {o.trx_id}. Please check it and try again.</p><Link to={`/checkout/${o.slug}`} className="btn line">Try again</Link></>}
-              </article>
+                <div>
+                  <h3>{o.title}</h3>
+                  {o.lessons > 0 && <><progress value={o.done} max={o.lessons} aria-label="Class materials finished" /><small>{o.done} of {o.lessons} class materials finished</small></>}
+                </div>
+                <Link to={`/courses/${o.slug}`} className="btn line">Open course</Link>
+              </li>
             ))}
-          </div>
-        )}
-        <button type="button" className="btn line" onClick={logout}>Log out</button>
+          </ul>
+          <h2>My payments</h2>
+          {!data.length ? <p>You have no payments yet.</p> : (
+            <ul className="payments">
+              {data.map((o) => (
+                <li key={o.id}>
+                  <div>
+                    <b>{o.title}</b>
+                    <small>{day(o.created_at)} · {PAID_BY[o.method] || o.method}{!o.trx_id.startsWith('HAND-') && ` · TrxID ${o.trx_id}`}</small>
+                    {o.status === 'rejected' && !active.some((x) => x.course_id === o.course_id) && <small>We could not find this payment. Please check the TrxID and <Link to={`/checkout/${o.slug}`}>try again</Link>, or <Link to="/contact">contact us</Link>.</small>}
+                  </div>
+                  <b>{money(o.amount)}</b>
+                  <span className={`badge ${o.status}`}>{PAYMENT[o.status]}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <aside className="panel">
+          <h2>My account</h2>
+          <dl>
+            <dt>Name</dt><dd>{user.name}</dd>
+            <dt>Email</dt><dd>{user.email}</dd>
+            {user.phone && <><dt>Mobile number</dt><dd>{user.phone}</dd></>}
+            {device && <><dt>Class device</dt><dd>{device.device === 'none' ? 'Not chosen yet. It will be the first device you join a class with.' : `${device.deviceName}${device.device === 'this' ? ' (this device)' : ''}`}</dd></>}
+          </dl>
+          <button type="button" className="btn line" onClick={logout}>Log out</button>
+        </aside>
       </div>
     </>
   );

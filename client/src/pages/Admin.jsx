@@ -31,6 +31,7 @@ const FORMS = {
     one: 'batch', title: (r) => `${r.name}: ${plainDay(r.starts_on)}`,
     sub: (r) => [r.schedule, r.seats ? `${r.seats} seats` : 'No seat limit', !r.join_url && 'no class link yet', !r.published && 'closed for joining'].filter(Boolean).join(' · '),
     fields: [['name', 'Batch name', 'text', 'For example: Batch 1'], ['starts_on', 'First class', 'date', 'People can join until this day'],
+      ['ends_on', 'Last class', 'date', 'The Join button stops after this day. Empty means the classes go on'],
       ['class_days', 'Class days', 'days'], ['class_time', 'Class starts at (Bangladesh time)', 'time'],
       ['class_minutes', 'Length of a class (minutes)', 'number', 'Students can join from 15 minutes before the start until the end'],
       ['seats', 'Seats', 'number', '0 means no limit'],

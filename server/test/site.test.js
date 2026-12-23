@@ -73,6 +73,7 @@ test('a batch shows its seats, keeps its class links private and follows the ord
   await admin('POST', '/admin/batches', { ...batch, name: 'Old', starts_on: '2020-01-05' });
   await admin('POST', '/admin/batches', { ...batch, name: 'Closed', published: false });
   assert.equal((await admin('POST', '/admin/batches', { ...batch, starts_on: '2099-02-31' })).status, 400);
+  assert.equal((await admin('POST', '/admin/batches', { ...batch, ends_on: '2099-01-04' })).status, 400);
   assert.equal((await admin('POST', '/admin/batches', { ...batch, join_url: 'javascript:alert(1)' })).status, 400);
 
   const s = await student('batch@example.com');
@@ -441,7 +442,11 @@ test('class times open and close the Join button in Bangladesh time', () => {
   const b = { starts_on: '2027-01-09', class_days: '6,1,3', class_time: '21:00', class_minutes: 90, opened_until: 0 };
   const at = (t) => classState(b, Date.parse(`${t}+06:00`));
   assert.equal(scheduleText(b), 'Sat, Mon, Wed, 9:00 PM to 10:30 PM');
-  assert.deepEqual(at('2027-01-09T20:44:00'), { open: false, opensIn: 60_000 });
+  assert.deepEqual(at('2027-01-09T20:44:00'), { open: false, nextAt: Date.parse('2027-01-09T21:00:00+06:00') });
+  assert.equal(at('2027-01-09T22:31:00').nextAt, Date.parse('2027-01-11T21:00:00+06:00')); // Monday
+  const ended = { ...b, ends_on: '2027-01-11' };
+  assert.equal(classState(ended, Date.parse('2027-01-11T21:30:00+06:00')).open, true);
+  assert.deepEqual(classState(ended, Date.parse('2027-01-11T22:31:00+06:00')), { open: false, nextAt: null });
   assert.equal(at('2027-01-09T20:45:00').open, true);
   assert.equal(at('2027-01-09T22:29:00').open, true);
   assert.equal(at('2027-01-09T22:30:00').open, false);
@@ -508,6 +513,9 @@ test('only a student of the batch joins, on one device, with a personal Zoom lin
   assert.equal(twice.data.url, first.data.url);
   assert.equal(zoomCalls.filter(([m, u]) => m === 'POST' && u.endsWith('/registrants')).length, 1);
   assert.equal(JSON.stringify((await phone('GET', '/courses/zoom-course')).data).includes('zoom.us'), false);
+  const [paid] = (await phone('GET', '/my/orders')).data;
+  assert.deepEqual([paid.amount, paid.trx_id, paid.batch.name, paid.batch.open, paid.batch.device], [900, 'ZOOM000001', 'Batch Z', true, 'this']);
+  assert.equal(JSON.stringify(paid).includes('zoom.us'), false); // the student never sees a link
 
   // A friend with the password, on another device
   const friend = browser(at, 'Mozilla/5.0 (Windows NT 10.0) Firefox/140.0');

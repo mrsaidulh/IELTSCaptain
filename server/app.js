@@ -341,12 +341,14 @@ export function createApp(db, env) {
   });
 
   app.get('/api/my/orders', needUser, async (req, res) => {
-    res.json(await db.all(`SELECT o.id, o.amount, o.method, o.trx_id, o.status, o.created_at, c.title, c.slug, c.image, b.starts_on, b.schedule,
+    const orders = await db.all(`SELECT o.id, o.course_id, o.amount, o.method, o.trx_id, o.status, o.created_at, c.title, c.slug, c.image, b.starts_on, b.schedule,
         (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
         (SELECT COUNT(*) FROM lesson_progress p JOIN lessons l ON l.id = p.lesson_id
           WHERE l.course_id = c.id AND p.user_id = o.user_id) AS done
       FROM orders o JOIN courses c ON c.id = o.course_id LEFT JOIN batches b ON b.id = o.batch_id
-      WHERE o.user_id = ? ORDER BY o.id DESC`, [req.user.id]));
+      WHERE o.user_id = ? ORDER BY o.id DESC`, [req.user.id]);
+    for (const o of orders) o.batch = o.status === 'approved' ? await myBatch(req, o.course_id) : null;
+    res.json(orders);
   });
 
   app.put('/api/lessons/:id/done', needUser, async (req, res) => {
