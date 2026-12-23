@@ -2,7 +2,7 @@
 // Every section comes from Admin > Courses, and an empty one is not shown.
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FaCalendarDays, FaCheck, FaChevronDown, FaCirclePlay, FaClipboardCheck, FaClock, FaUsers, FaVideo } from 'react-icons/fa6';
+import { FaCalendarDays, FaCheck, FaChevronDown, FaCirclePlay, FaClipboardCheck, FaClock, FaLock, FaUsers, FaVideo } from 'react-icons/fa6';
 import { api, money, plainDay, useApi } from '../api.js';
 import { site } from '../site.js';
 import { useUser } from '../user.js';
@@ -84,13 +84,14 @@ function MyClass({ batch }) {
   );
 }
 
-/** Extra material a teacher adds under Admin > Courses > Lessons. */
-function Materials({ lessons, onChange }) {
+/** Extra material a teacher adds under Admin > Courses > Materials. Visitors see the titles, and can open the free ones. */
+function Materials({ lessons, owned, onChange }) {
   const [openId, setOpenId] = useState(null);
   const [error, setError] = useState('');
   if (!lessons.length) return null;
-  const current = lessons.find((l) => l.id === openId) || lessons.find((l) => !l.done) || lessons[0];
-  const src = embedUrl(current.video_url);
+  const open = lessons.filter((l) => !l.locked);
+  const current = open.find((l) => l.id === openId) || open.find((l) => !l.done) || open[0];
+  const src = embedUrl(current?.video_url);
   const toggle = async () => {
     try {
       setOpenId(current.id);
@@ -102,24 +103,25 @@ function Materials({ lessons, onChange }) {
   return (
     <section>
       <h2>Class materials</h2>
-      <p>{lessons.filter((l) => l.done).length} of {lessons.length} finished</p>
+      <p>{owned ? `${lessons.filter((l) => l.done).length} of ${lessons.length} finished` : 'These open when you join the course.'}</p>
       <ol className="lesson-list">
         {lessons.map((l) => (
           <li key={l.id}>
-            <button type="button" aria-current={l.id === current.id} onClick={() => setOpenId(l.id)}>
-              {l.done ? <FaCheck aria-label="Finished" /> : <FaCirclePlay aria-hidden="true" />}<span>{l.title}</span>
+            <button type="button" disabled={l.locked} aria-current={l.id === current?.id} onClick={() => setOpenId(l.id)}>
+              {l.locked ? <FaLock aria-label="Opens when you join" /> : l.done ? <FaCheck aria-label="Finished" /> : <FaCirclePlay aria-hidden="true" />}<span>{l.title}</span>
+              {!owned && !l.locked && <em>Free</em>}
             </button>
           </li>
         ))}
       </ol>
-      <article className="panel">
+      {current && <article className="panel">
         <h3>{current.title}</h3>
         {src && <Video src={src} title={current.title} />}
         {!src && current.video_url && <p><a href={current.video_url} target="_blank" rel="noreferrer">Open the link</a></p>}
         <p className="prose">{current.content}</p>
-        <button type="button" className="btn line" onClick={toggle}>{current.done ? 'Finished. Mark as not done' : 'Mark as finished'}</button>
+        {owned && <button type="button" className="btn line" onClick={toggle}>{current.done ? 'Finished. Mark as not done' : 'Mark as finished'}</button>}
         {error && <p className="note bad" role="alert">{error}</p>}
-      </article>
+      </article>}
     </section>
   );
 }
@@ -200,16 +202,16 @@ export default function Course() {
           {intro ? <Video src={intro} title={`About ${c.title}`} /> : c.image && <img src={c.image} alt="" />}
           <div>
             {student ? <p><b>You are in this course.</b></p> : <Buy c={c} batch={batch} onPick={setPicked} />}
-            {isAdmin && <p className="note good">You see this page as a visitor does. A student who paid also sees the class links and materials.</p>}
+            {isAdmin && <p className="note good">You see this as the admin. Visitors see a lock on the materials. Students who paid see their class links at the top.</p>}
+            {includes.length > 0 && <><h2>This course includes</h2><Ticks items={includes} /></>}
           </div>
         </div>
       </aside>
 
       <div className="cp-main">
         {student && <MyClass batch={c.myBatch} />}
-        {student && <Materials lessons={c.lessons} onChange={reload} />}
+        <Materials lessons={c.lessons} owned={c.owned} onChange={reload} />
         {outcomes.length > 0 && <section className="cp-learn"><h2>What you will learn</h2><Ticks items={outcomes} /></section>}
-        {includes.length > 0 && <section className="cp-includes"><h2>This course includes</h2><Ticks items={includes} /></section>}
         <Plan text={c.syllabus} />
         <List title="What you need" text={c.requirements} />
         {c.description && <section><h2>About this course</h2><p className="prose">{c.description}</p></section>}

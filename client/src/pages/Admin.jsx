@@ -38,10 +38,10 @@ const FORMS = {
       ['note', 'Message to the students', 'text', 'Shown above the class link'], ['published', 'Open for joining', 'checkbox']],
   },
   lessons: {
-    one: 'material', title: (r) => `${r.position}. ${r.title}`, sub: () => '',
+    one: 'material', title: (r) => `${r.position}. ${r.title}`, sub: (r) => (r.is_preview ? 'Free before joining' : 'Opens after joining'),
     fields: [['title', 'Title'], ['position', 'Order in the list', 'number'],
       ['video_url', 'Video link', 'text', 'YouTube (unlisted) or Vimeo link'],
-      ['content', 'Text', 'area']],
+      ['content', 'Text', 'area'], ['is_preview', 'Free to read before joining', 'checkbox']],
   },
   offers: {
     one: 'offer', title: (r) => r.title,
@@ -123,7 +123,7 @@ function Manager({ table, course }) {
       <>
         <button type="button" className="btn line" onClick={() => setInside(null)}>Back to courses</button>
         <h2>{inside.of.title}: {inside.table === 'lessons' ? 'class materials' : 'batches'}</h2>
-        {inside.table === 'lessons' && <p>Extra notes or videos for your students. Live classes do not need any.</p>}
+        {inside.table === 'lessons' && <p>Extra notes or videos for your students. Visitors see the titles, so delete the ones you do not use.</p>}
         <Manager table={inside.table} course={inside.of} />
       </>
     );
