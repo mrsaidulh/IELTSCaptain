@@ -8,13 +8,14 @@ import '@fontsource/rubik/latin-700.css';
 import '@fontsource/rubik/latin-800.css';
 import './style.css';
 import { api } from './api.js';
+import { site } from './site.js';
 import { UserContext, useUser } from './user.js';
 import { Footer, Header, Loading, SlimFooter, WhatsApp } from './ui.jsx';
 import { rememberAd } from './LeadForm.jsx';
 import Home from './pages/Home.jsx';
 import Webinar from './pages/Webinar.jsx';
 import Offer from './pages/Offer.jsx';
-import Auth, { Forgot } from './pages/Auth.jsx';
+import Auth, { AdminLogin, Forgot } from './pages/Auth.jsx';
 import Course from './pages/Course.jsx';
 import { Checkout, Courses, Dashboard } from './pages/Learning.jsx';
 import { Blogs, Contact, Gallery, NotFound, Post, Vocabulary } from './pages/Content.jsx';
@@ -22,11 +23,22 @@ import { Blogs, Contact, Gallery, NotFound, Post, Vocabulary } from './pages/Con
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 
 
-function Private({ admin, children }) {
+function Private({ children }) {
   const { user } = useUser();
   const { pathname, search } = useLocation();
   if (!user) return <Navigate to="/login" replace state={{ from: pathname + search }} />;
-  return admin && user.role !== 'admin' ? <Navigate to="/dashboard" replace /> : children;
+  return children;
+}
+
+/** /admin is one address for the owner: the login when logged out, the admin area after it. */
+function AdminArea() {
+  const { user } = useUser();
+  useEffect(() => {
+    const before = document.title;
+    document.title = `Admin | ${site.name}`;
+    return () => { document.title = before; };
+  }, []);
+  return user?.role === 'admin' ? <Admin /> : <AdminLogin />;
 }
 
 function ScrollManager() {
@@ -41,7 +53,8 @@ function ScrollManager() {
 
 function App() {
   // The webinar and offer pages have one job each: only the logo, so nothing distracts from it.
-  const slim = /^\/(webinar|offer\/[^/]+)\/?$/.test(useLocation().pathname);
+  // The admin area is not part of the student website, so it has no menu either.
+  const slim = /^\/(webinar|admin|offer\/[^/]+)\/?$/i.test(useLocation().pathname);
   const [user, setUser] = useState(undefined);
   useEffect(() => { api('/me').then((r) => setUser(r.user), () => setUser(null)); }, []);
 
@@ -69,7 +82,7 @@ function App() {
                 <Route path="/forgot" element={<Forgot />} />
                 <Route path="/checkout/:slug" element={<Checkout />} />
                 <Route path="/dashboard" element={<Private><Dashboard /></Private>} />
-                <Route path="/admin" element={<Private admin><Admin /></Private>} />
+                <Route path="/admin" element={<AdminArea />} />
                 <Route path="*" element={<NotFound />} />
               </>
             )}

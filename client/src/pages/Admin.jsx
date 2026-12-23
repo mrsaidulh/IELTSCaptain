@@ -255,6 +255,7 @@ export default function Admin() {
       <div className="wrap page admin">
         <nav className="tabs" aria-label="Admin sections">
           {Object.keys(TABS).map((t) => <button key={t} type="button" aria-current={t === tab} onClick={() => setTab(t)}>{t}</button>)}
+          <a href="/" target="_blank" rel="noreferrer">View website</a>
           <button type="button" onClick={logout}>Log out</button>
         </nav>
         <section key={tab}>{TABS[tab]()}</section>

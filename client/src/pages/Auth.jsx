@@ -71,6 +71,25 @@ export default function Auth({ mode }) {
   );
 }
 
+export function AdminLogin() {
+  const { user, setUser } = useUser();
+  const logout = async () => { await api('/logout', 'POST'); setUser(null); };
+  return (
+    <>
+      <PageTitle sub="For the owner of this website. Students log in on the student page.">Admin login</PageTitle>
+      <div className="panel narrow">
+        {user ? (
+          <>
+            <p className="note bad">You are logged in as {user.name}, which is a student account. It cannot open the admin area.</p>
+            <button type="button" className="btn red wide" onClick={logout}>Log out and use the admin account</button>
+          </>
+        ) : <AccountForm mode="login" />}
+        <p className="switch"><Link to={user ? '/dashboard' : '/login'}>{user ? 'Go to My Courses' : 'Student login'}</Link></p>
+      </div>
+    </>
+  );
+}
+
 export function Forgot() {
   const { user } = useUser();
   const { state } = useLocation();
