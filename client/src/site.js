@@ -1,7 +1,7 @@
 // Your business details. Change them here and the whole website updates.
 export const site = {
   name: 'IELTS Captain',
-  logo: '/images/logo.png',
+  logo: '/images/logo.webp',
   // Shown in the footer and on the Contact page.
   address: ['Mymensingh Sadar,', 'Bangladesh'],
   phone: '+880 1886-327284',

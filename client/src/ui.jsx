@@ -19,7 +19,7 @@ export function Header({ slim }) {
   if (slim) {
     return (
       <header className="header slim">
-        <div className="wrap header-row"><Link to="/"><img src={site.logo} alt={site.name} className="logo" width="202" height="58" /></Link></div>
+        <div className="wrap header-row"><Link to="/"><img src={site.logo} alt={site.name} className="logo" width="184" height="62" /></Link></div>
       </header>
     );
   }
@@ -27,7 +27,7 @@ export function Header({ slim }) {
   return (
     <header className="header">
       <div className="wrap header-row">
-        <Link to="/"><img src={site.logo} alt={site.name} className="logo" width="202" height="58" /></Link>
+        <Link to="/"><img src={site.logo} alt={site.name} className="logo" width="184" height="62" /></Link>
         <nav className={open ? 'nav open' : 'nav'} id="menu" aria-label="Main">
           {NAV.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'}>{label}</NavLink>)}
         </nav>
@@ -73,7 +73,7 @@ export function Footer() {
     <footer className="footer">
       <div className="wrap footer-grid">
         <div>
-          <img src={site.logo} alt={site.name} width="202" height="58" loading="lazy" />
+          <img src={site.logo} alt={site.name} width="184" height="62" loading="lazy" />
           <p>{site.name} is a trusted platform dedicated to helping students achieve their dream IELTS scores through expert-led courses, innovative tools, and personalized guidance.</p>
         </div>
         <div>

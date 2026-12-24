@@ -52,7 +52,7 @@ section { position: relative; }
 /* Header */
 .header { position: sticky; top: 0; z-index: 20; background: #fff; box-shadow: 0 1px 0 rgb(0 0 0 / 0.05); }
 .header-row { display: flex; align-items: center; justify-content: space-between; min-height: 92px; }
-.logo { width: 172px; height: auto; }
+.logo { display: block; width: 178px; height: auto; }
 .nav { display: flex; gap: 55px; }
 .nav a { color: #222; text-decoration: none; }
 .nav a:hover, .nav a.active { color: var(--red); }
@@ -296,7 +296,7 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
   .tabs button, .tabs a { flex: none; }
 }
 @media (max-width: 700px) {
-  .logo { width: 142px; }
+  .logo { width: 132px; }
   .header-actions { gap: 2px; }
   .pill { padding-inline: 12px; font-size: 14px; }
   .icon-link { width: 36px; }
@@ -312,7 +312,7 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
   .reviews { grid-auto-columns: 100%; }
   .cta { background-image: linear-gradient(rgb(60 25 80 / 0.55), rgb(60 25 80 / 0.55)), url(/images/cta.webp); background-position: 70% center; }
   .footer { padding-top: 56px; }
-  .footer-grid { grid-template-columns: 1fr; gap: 34px; }
+  .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 34px; }
   .filters { grid-template-columns: 1fr; gap: 0; }
 }
 /* Free webinar */
