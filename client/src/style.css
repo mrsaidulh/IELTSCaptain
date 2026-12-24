@@ -493,8 +493,8 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
 .batches { margin: 10px 0 18px; }
 .batches .field { margin-bottom: 8px; }
 .batches select { text-overflow: ellipsis; }
-.batches-title { margin-bottom: 6px; font-weight: 500; color: var(--ink); }
 .batch-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: #fef1f3; }
+p.batch-card { margin: 10px 0 18px; }
 .batch-card span { flex: 1; }
 .batch-card b { display: block; font-weight: 500; color: var(--ink); }
 .batch-card small { display: block; font-size: 14px; }

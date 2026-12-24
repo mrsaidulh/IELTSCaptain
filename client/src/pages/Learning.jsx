@@ -116,7 +116,7 @@ function Payment() {
         {offerSlug && !o && <p className="note bad">The webinar offer has ended. This is the normal price.</p>}
         <div className="summary"><span>{c.title}{o && <small>Webinar price</small>}</span><b>{money(price)}</b></div>
         {batch && (
-          <BatchChoice batches={free} batch={batch} onPick={setBatchId} one="Your batch" />
+          <BatchChoice batches={free} batch={batch} onPick={setBatchId} />
         )}
         <fieldset className="methods">
           <legend>Payment method</legend>
