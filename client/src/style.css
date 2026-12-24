@@ -290,7 +290,7 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
   .about .wrap { grid-template-columns: 1fr; gap: 40px; }
   .stats ul { grid-template-columns: repeat(2, 1fr); gap: 16px; padding-top: 16px; }
   .stats li { margin-top: 0; }
-  .contact-page, .admin { grid-template-columns: 1fr; }
+  .contact-page, .admin { grid-template-columns: minmax(0, 1fr); }
   .contact-page > :last-child { order: -1; } /* the form comes first */
   .tabs { display: flex; overflow-x: auto; }
   .tabs button, .tabs a { flex: none; }
@@ -606,9 +606,11 @@ p.batch-card { margin: 10px 0 18px; }
 .viewing .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding-block: 12px; }
 .viewing p { flex: 1 1 260px; margin: 0; }
 .account-actions a { text-decoration: none; }
-.copy-courses form { margin-top: 18px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; }
+.list-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.list-actions .note { flex: 1 1 100%; margin: 0; }
+.copy-courses { flex: 1 1 100%; padding: 20px; border: 1px solid var(--line); border-radius: 12px; }
 .copy-courses h3 { margin: 0 0 8px; font-size: 18px; }
 .copy-file { display: block; margin: 14px 0; }
-.copy-file input { display: block; max-width: 100%; margin-top: 6px; }
+.copy-file input { display: block; width: 100%; margin-top: 6px; }
 .copy-plan { margin: 16px 0; }
 .copy-plan li { padding: 12px 0; border-bottom: 1px solid var(--line); }

@@ -234,7 +234,10 @@ function Manager({ table, course }) {
   };
   return (
     <>
-      <button type="button" className="btn red" onClick={() => setRow(course ? { position: data.length + 1 } : {})}>Add {one}</button>
+      <div className="list-actions">
+        <button type="button" className="btn red" onClick={() => setRow(course ? { position: data.length + 1 } : {})}>Add {one}</button>
+        {table === 'courses' && <CopyCourses onSaved={reload} />}
+      </div>
       {problem && <p className="note bad" role="alert">{problem}</p>}
       <ul className="rows">
         {data.map((r) => (
@@ -672,7 +675,6 @@ const TABS = {
   Blog: () => <Manager table="posts" />,
   Vocabulary: () => <Manager table="vocabulary" />,
   Subscribers: () => <Table url="/admin/subscribers" head={['Email', 'Date']} row={(s) => [s.email, day(s.created_at)]} />,
-  'Copy courses': () => <CopyCourses />,
 };
 
 export default function Admin() {

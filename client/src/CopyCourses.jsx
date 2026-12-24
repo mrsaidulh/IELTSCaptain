@@ -5,24 +5,13 @@ import { Result, useForm } from './ui.jsx';
 
 const count = (n, word, more = `${word}s`) => `${n} ${n === 1 ? word : more}`;
 
-function Download() {
-  const form = useForm(async () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(await api('/admin/content'), null, 1)], { type: 'application/json' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: 'ielts-captain-courses.json' });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  });
-  return (
-    <form onSubmit={form.onSubmit}>
-      <h3>1. Download from here</h3>
-      <p>Saves the courses, class materials and batches of this website in one file.</p>
-      <Result form={form} ok="The file is in your Downloads folder." />
-      <button className="btn line" disabled={form.busy}>Download courses</button>
-    </form>
-  );
+async function download() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(await api('/admin/content'), null, 1)], { type: 'application/json' }));
+  Object.assign(document.createElement('a'), { href: url, download: 'ielts-captain-courses.json' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-function Upload() {
+function Upload({ onSaved }) {
   const [file, setFile] = useState(null);
   const [plan, setPlan] = useState(null);
   const [hideOthers, setHideOthers] = useState(false);
@@ -41,11 +30,12 @@ function Upload() {
   const save = useForm(async () => {
     await api('/admin/content', 'POST', { file, apply: true, hideOthers });
     setFile(null);
+    onSaved();
   });
   return (
-    <form onSubmit={save.onSubmit}>
-      <h3>2. Upload to here</h3>
-      <p>Students, payments and Zoom links are never copied or changed. You see the changes before anything is saved.</p>
+    <form className="copy-courses" onSubmit={save.onSubmit}>
+      <h3>Upload courses</h3>
+      <p>Choose the file you got from Download courses on your other website. Students, payments and Zoom links are never copied or changed. You see the changes before anything is saved.</p>
       <label className="copy-file">Course file <input type="file" accept=".json,application/json" onChange={choose} /></label>
       {error && <p className="note bad" role="alert">{error}</p>}
       {plan && (
@@ -69,10 +59,20 @@ function Upload() {
   );
 }
 
-export const CopyCourses = () => (
-  <>
-    <h2>Copy courses</h2>
-    <p>Prepare your courses on your computer, then bring them to the live website.</p>
-    <div className="copy-courses"><Download /><Upload /></div>
-  </>
-);
+/** The two buttons next to "Add course", and what they open. */
+export function CopyCourses({ onSaved }) {
+  const [uploading, setUploading] = useState(false);
+  const [note, setNote] = useState(null); // [kind, text]
+  const save = async () => {
+    setUploading(false);
+    try { await download(); setNote(['good', 'All courses, class materials and batches are in one file in your Downloads folder.']); } catch (e) { setNote(['bad', e.message]); }
+  };
+  return (
+    <>
+      <button type="button" className="btn line" aria-expanded={uploading} onClick={() => { setNote(null); setUploading(!uploading); }}>Upload courses</button>
+      <button type="button" className="btn line" onClick={save}>Download courses</button>
+      {note && <p className={`note ${note[0]}`} role="status">{note[1]}</p>}
+      {uploading && <Upload onSaved={onSaved} />}
+    </>
+  );
+}
