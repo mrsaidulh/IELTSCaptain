@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { api, day, money, plainDay, useApi } from '../api.js';
 import { MyAttendance } from '../Attendance.jsx';
+import { BatchChoice } from '../BatchChoice.jsx';
 import { useUser } from '../user.js';
 import { NextClass } from '../LiveClass.jsx';
 import { AccountForm, ResetForm } from './Auth.jsx';
@@ -115,15 +116,7 @@ function Payment() {
         {offerSlug && !o && <p className="note bad">The webinar offer has ended. This is the normal price.</p>}
         <div className="summary"><span>{c.title}{o && <small>Webinar price</small>}</span><b>{money(price)}</b></div>
         {batch && (
-          <fieldset className="batches">
-            <legend>{free.length > 1 ? 'Choose your batch' : 'Your batch'}</legend>
-            {free.map((b) => (
-              <label key={b.id}>
-                {free.length > 1 && <input type="radio" checked={b.id === batch.id} onChange={() => setBatchId(b.id)} />}
-                <span><b>{plainDay(b.starts_on)}</b>{b.schedule && <small>{b.schedule}</small>}</span>
-              </label>
-            ))}
-          </fieldset>
+          <BatchChoice batches={free} batch={batch} onPick={setBatchId} one="Your batch" />
         )}
         <fieldset className="methods">
           <legend>Payment method</legend>

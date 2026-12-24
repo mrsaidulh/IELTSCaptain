@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FaCalendarDays, FaCheck, FaChevronDown, FaCirclePlay, FaClock, FaLock, FaUsers, FaVideo } from 'react-icons/fa6';
 import { api, money, plainDay, useApi } from '../api.js';
+import { BatchChoice } from '../BatchChoice.jsx';
 import { site } from '../site.js';
 import { useUser } from '../user.js';
 import { Loading, Problem, Rating } from '../ui.jsx';
@@ -107,8 +108,6 @@ function Materials({ lessons, owned, onChange }) {
   );
 }
 
-const Seats = ({ left }) => left !== null && <em>{left === 0 ? 'Full' : `${left} ${left === 1 ? 'seat' : 'seats'} left`}</em>;
-
 /** Price, batch and the join button. */
 function Buy({ c, batch, onPick }) {
   const { batches } = c;
@@ -117,16 +116,7 @@ function Buy({ c, batch, onPick }) {
     <>
       <p className="price">{money(c.price)}</p>
       {batches.length > 0 && (
-        <fieldset className="batches">
-          <legend>{batches.length > 1 ? 'Choose your batch' : 'Next batch'}</legend>
-          {batches.map((b) => (
-            <label key={b.id}>
-              {batches.length > 1 && <input type="radio" name="batch" checked={b.id === batch?.id} disabled={b.seats_left === 0} onChange={() => onPick(b.id)} />}
-              <span><b>{plainDay(b.starts_on)}</b>{b.schedule && <small>{b.schedule}</small>}{batches.length > 1 && <small>{b.name}</small>}</span>
-              <Seats left={b.seats_left} />
-            </label>
-          ))}
-        </fieldset>
+        <BatchChoice batches={batches} batch={batch} onPick={onPick} />
       )}
       {c.orderStatus === 'pending' ? <p className="note good">We are checking your payment. Your class page opens as soon as it is confirmed.</p>
         : full ? <><p className="note bad">This batch is full.</p><Link to="/contact" className="btn red wide">Ask about the next batch</Link></>

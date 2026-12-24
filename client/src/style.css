@@ -490,15 +490,15 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
 .cp-card .btn + .btn { margin-top: 10px; }
 .video { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
 
-.batches { margin: 10px 0 18px; padding: 0; border: 0; }
-.batches legend { margin-bottom: 6px; font-weight: 500; color: var(--ink); }
-.batches label { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; padding: 12px 14px; border: 1px solid #a8a4b5; border-radius: 10px; }
-.batches label:has(:checked) { border-color: var(--red); background: #fef1f3; }
-.batches label span { flex: 1; }
-.batches b { display: block; font-weight: 500; color: var(--ink); }
-.batches small { display: block; font-size: 14px; }
-.batches em { font-size: 14px; font-style: normal; font-weight: 500; color: #a30d23; white-space: nowrap; }
-.batches input { flex: none; width: 18px; height: 18px; accent-color: var(--red); }
+.batches { margin: 10px 0 18px; }
+.batches .field { margin-bottom: 8px; }
+.batches select { text-overflow: ellipsis; }
+.batches-title { margin-bottom: 6px; font-weight: 500; color: var(--ink); }
+.batch-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: #fef1f3; }
+.batch-card span { flex: 1; }
+.batch-card b { display: block; font-weight: 500; color: var(--ink); }
+.batch-card small { display: block; font-size: 14px; }
+.batch-card em { font-size: 14px; font-style: normal; font-weight: 500; color: #a30d23; white-space: nowrap; }
 
 .ticks li { display: flex; gap: 12px; padding: 5px 0; color: var(--ink); }
 .ticks svg { flex: none; margin-top: 5px; color: var(--red); }
