@@ -468,6 +468,7 @@ function Student({ id, onClose, note }) {
       <p><a href={`tel:${s.phone}`}>{s.phone}</a><br /><a href={`mailto:${s.email}`}>{s.email}</a><br />Joined {day(s.created_at)}</p>
       {changing ? <NewPassword student={s} onClose={() => { setChanging(false); reload(); }} /> : (
         <div className="row-actions account-actions">
+          <a href={`/admin/students/${s.id}`} target="_blank" rel="noreferrer">View dashboard</a>
           <button type="button" onClick={() => setChanging(true)}>Change password</button>
           {s.locked ? <button type="button" onClick={() => lock(false)}>Unlock account</button> : <button type="button" className="danger" onClick={() => lock(true)}>Lock account</button>}
         </div>

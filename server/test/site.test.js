@@ -774,3 +774,29 @@ test('all batches are on one page, with clashes, and a class link belongs to one
   assert.equal((await s('GET', '/admin/timetable')).status, 403);
   assert.equal((await s('PUT', `/admin/batches/${b}/link`, { join_url: 'https://zoom.us/j/83234567890' })).status, 403);
 });
+
+test('the admin can look at the dashboard of a student, without being logged in as them', async () => {
+  const at = await listen(createApp(db, env));
+  const admin = browser(at), s = browser(at);
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const who = { name: 'Looked At', email: 'looked-at@example.com', phone: '01711111111', password: 'password123' };
+  await s('POST', '/register', who);
+  const { id } = await db.get('SELECT id FROM users WHERE email = ?', [who.email]);
+  const { data: course } = await admin('POST', '/admin/courses', { title: 'Looked At Course', price: 900, published: true });
+  const { data: batch } = await admin('POST', '/admin/batches', { course_id: course.id, name: 'L1', starts_on: '2097-01-05', class_days: '6', class_time: '21:00', class_minutes: 60, seats: 25, published: true, join_url: 'https://zoom.example.com/looked-at' });
+  await admin('POST', '/admin/enrol', { user_id: id, course_id: course.id, batch_id: batch.id, amount: '900', method: 'cash' });
+
+  const { status, data } = await admin('GET', `/admin/students/${id}/dashboard`);
+  assert.equal(status, 200);
+  assert.deepEqual(data.orders, (await s('GET', '/my/orders')).data); // the same as the student gets
+  assert.equal(data.orders[0].batch.name, 'L1');
+  assert.deepEqual([data.user.name, data.locked, data.attendance], ['Looked At', false, []]);
+  assert.equal(/looked-at"|password/.test(JSON.stringify(data)), false); // no class link, no password
+  assert.equal((await admin('GET', '/me')).data.user?.email ?? (await admin('GET', '/me')).data.email, 'boss@example.com');
+  assert.equal(await db.get('SELECT user_id FROM student_devices WHERE user_id = ?', [id]) || null, null); // looking chooses no device
+
+  assert.equal((await s('GET', `/admin/students/${id}/dashboard`)).status, 403);
+  assert.equal((await browser(at)('GET', `/admin/students/${id}/dashboard`)).status, 401);
+  const boss = await db.get("SELECT id FROM users WHERE role = 'admin'");
+  assert.equal((await admin('GET', `/admin/students/${boss.id}/dashboard`)).status, 404);
+});

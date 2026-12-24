@@ -17,7 +17,7 @@ import Webinar from './pages/Webinar.jsx';
 import Offer from './pages/Offer.jsx';
 import Auth, { AdminLogin, Forgot } from './pages/Auth.jsx';
 import Course from './pages/Course.jsx';
-import { Checkout, Courses, Dashboard } from './pages/Learning.jsx';
+import { Checkout, Courses, Dashboard, StudentDashboard } from './pages/Learning.jsx';
 import { Blogs, Contact, Gallery, NotFound, Post, Vocabulary } from './pages/Content.jsx';
 
 const Admin = lazy(() => import('./pages/Admin.jsx'));
@@ -31,14 +31,14 @@ function Private({ children }) {
 }
 
 /** /admin is one address for the owner: the login when logged out, the admin area after it. */
-function AdminArea() {
+function AdminArea({ children }) {
   const { user } = useUser();
   useEffect(() => {
     const before = document.title;
     document.title = `Admin | ${site.name}`;
     return () => { document.title = before; };
   }, []);
-  return user?.role === 'admin' ? <Admin /> : <AdminLogin />;
+  return user?.role === 'admin' ? children : <AdminLogin />;
 }
 
 function ScrollManager() {
@@ -54,7 +54,7 @@ function ScrollManager() {
 function App() {
   // The webinar and offer pages have one job each: only the logo, so nothing distracts from it.
   // The admin area is not part of the student website, so it has no menu either.
-  const slim = /^\/(webinar|admin|offer\/[^/]+)\/?$/i.test(useLocation().pathname);
+  const slim = /^\/(webinar|admin(\/.*)?|offer\/[^/]+)\/?$/i.test(useLocation().pathname);
   const [user, setUser] = useState(undefined);
   useEffect(() => { api('/me').then((r) => setUser(r.user), () => setUser(null)); }, []);
 
@@ -82,7 +82,8 @@ function App() {
                 <Route path="/forgot" element={<Forgot />} />
                 <Route path="/checkout/:slug" element={<Checkout />} />
                 <Route path="/dashboard" element={<Private><Dashboard /></Private>} />
-                <Route path="/admin" element={<AdminArea />} />
+                <Route path="/admin" element={<AdminArea><Admin /></AdminArea>} />
+                <Route path="/admin/students/:id" element={<AdminArea><StudentDashboard /></AdminArea>} />
                 <Route path="*" element={<NotFound />} />
               </>
             )}

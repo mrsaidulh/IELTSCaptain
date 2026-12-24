@@ -79,6 +79,14 @@ function Enter({ batch, courseId, onChange }) {
     : <JoinClass batch={batch} courseId={courseId} onChange={onChange} />;
 }
 
+/** For the admin: how the Join button looks for the student now. It cannot be pressed. */
+const JoinPreview = ({ batch }) => (!batch.hasLink ? <p>The class link will be here before the first class.</p> : (
+  <>
+    <button type="button" className="btn red" disabled><FaVideo aria-hidden="true" />Join live class</button>
+    <p>{batch.open ? 'The student can press this button now.' : 'This button opens 15 minutes before each class.'}</p>
+  </>
+));
+
 const Exercises = ({ url }) => url && <p><a href={url} target="_blank" rel="noreferrer" className="btn line"><FaClipboardCheck aria-hidden="true" />Exercises and tests</a></p>;
 
 const BatchFacts = ({ batch }) => (
@@ -90,7 +98,7 @@ const BatchFacts = ({ batch }) => (
 );
 
 /** On the dashboard: the next class of one course. */
-export function NextClass({ title, batch, courseId, onChange }) {
+export function NextClass({ title, batch, courseId, onChange, readOnly }) {
   // Opened by the teacher, outside the normal class times
   const extra = batch?.open && !(batch.nextAt - Date.now() <= 15 * 60_000 && batch.nextAt);
   return (
@@ -103,7 +111,7 @@ export function NextClass({ title, batch, courseId, onChange }) {
           {extra ? <p className="when"><b>You can go in now</b></p> : batch.nextAt ? <p className="when"><b>{dayOf(batch.nextAt)}</b><b>{timeOf(batch.nextAt)}</b><span>{until(batch.nextAt)}</span></p>
             : <p>There are no more classes planned in this batch.</p>}
           {batch.note && <p className="prose">{batch.note}</p>}
-          {(batch.nextAt || batch.open) && <Enter batch={batch} courseId={courseId} onChange={onChange} />}
+          {(batch.nextAt || batch.open) && (readOnly ? <JoinPreview batch={batch} /> : <Enter batch={batch} courseId={courseId} onChange={onChange} />)}
           <Exercises url={batch.lms_url} />
         </>
       )}

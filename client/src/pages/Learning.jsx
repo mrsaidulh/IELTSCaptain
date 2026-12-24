@@ -151,6 +151,29 @@ export function Dashboard() {
   const logout = async () => { await api('/logout', 'POST'); setUser(null); };
   if (error) return <Problem error={error} />;
   if (!data) return <Loading />;
+  return <DashboardView user={user} data={data} attendance={attendance} onChange={reload} onLogout={logout} />;
+}
+
+/** The admin's look at the dashboard of one student: the same page, but nothing on it can be used. */
+export function StudentDashboard() {
+  const { id } = useParams();
+  const { data, error } = useApi(`/admin/students/${id}/dashboard`);
+  if (error) return <Problem error={error} />;
+  if (!data) return <Loading />;
+  return (
+    <>
+      <div className="viewing">
+        <div className="wrap">
+          <p><b>You are looking at the dashboard of {data.user.name}.</b> You can only look: nothing here can be changed.{data.locked && ' This account is locked, so the student cannot open it now.'}</p>
+          <Link to="/admin" className="btn line">Back to admin</Link>
+        </div>
+      </div>
+      <DashboardView user={data.user} data={data.orders} attendance={data.attendance} readOnly />
+    </>
+  );
+}
+
+function DashboardView({ user, data, attendance, onChange, onLogout, readOnly }) {
   const active = data.filter((o) => o.status === 'approved');
   // The class that comes first is on top.
   const classes = [...active].sort((a, b) => (b.batch?.open || 0) - (a.batch?.open || 0) || (a.batch?.nextAt || Infinity) - (b.batch?.nextAt || Infinity) || 0);
@@ -160,7 +183,7 @@ export function Dashboard() {
       <PageTitle sub={`Welcome, ${user.name}`}>My Dashboard</PageTitle>
       <div className="wrap page dash">
         <div>
-          {classes.map((o) => <NextClass key={o.id} title={o.title} batch={o.batch} courseId={o.course_id} onChange={reload} />)}
+          {classes.map((o) => <NextClass key={o.id} title={o.title} batch={o.batch} courseId={o.course_id} onChange={onChange} readOnly={readOnly} />)}
           <h2>My courses</h2>
           {!active.length && <p>You have no open course yet. <Link to="/courses">See our courses</Link></p>}
           <ul className="dash-courses">
@@ -172,7 +195,7 @@ export function Dashboard() {
                   {o.batch && <small>Batch: {o.batch.name}</small>}
                   {o.lessons > 0 && <><progress value={o.done} max={o.lessons} aria-label="Class materials finished" /><small>{o.done} of {o.lessons} class materials finished</small></>}
                 </div>
-                <Link to={`/courses/${o.slug}`} className="btn line">Open course</Link>
+                {!readOnly && <Link to={`/courses/${o.slug}`} className="btn line">Open course</Link>}
               </li>
             ))}
           </ul>
@@ -203,7 +226,7 @@ export function Dashboard() {
             {device && <><dt>Class device</dt><dd>{device.device === 'none' ? 'Not chosen yet. It will be the first device you join a class with.' : `${device.deviceName}${device.device === 'this' ? ' (this device)' : ''}`}</dd></>}
           </dl>
           <p><small>To protect your account, we keep the time, IP address and device of each login.</small></p>
-          <button type="button" className="btn line" onClick={logout}>Log out</button>
+          {!readOnly && <button type="button" className="btn line" onClick={onLogout}>Log out</button>}
         </aside>
       </div>
     </>
