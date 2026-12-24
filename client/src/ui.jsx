@@ -74,7 +74,7 @@ export function Footer() {
       <div className="wrap footer-grid">
         <div>
           <img src={site.logo} alt={site.name} width="184" height="62" loading="lazy" />
-          <p>{site.name} is a trusted platform dedicated to helping students achieve their dream IELTS scores through expert-led courses, innovative tools, and personalized guidance.</p>
+          <p>Comprehension &amp; Skill-based IELTS Preparation | Anytime, Anywhere | 100% Course Engagement | Authentic Resources | True Learning</p>
         </div>
         <div>
           <h3>Quick Links</h3>
