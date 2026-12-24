@@ -44,7 +44,7 @@ export default function Offer() {
   const open = left > 0;
   const at = when({ startsAt: o.ends_at });
   const { course } = o;
-  const facts = [course.modules > 0 && `${course.modules} modules`, course.lessons > 0 && `${course.lessons} lessons`, course.instructor && `Taught by ${course.instructor}`].filter(Boolean);
+  const facts = [course.modules > 0 && `${course.modules} modules`, course.lessons > 0 && `${course.lessons} lessons`, course.instructor && `Instructor: ${course.instructor}`].filter(Boolean);
 
   return (
     <div className="webinar">

@@ -153,7 +153,7 @@ export default function Course() {
     [FaVideo, 'Live online classes'],
     c.duration && [FaClock, c.duration],
     shown && [FaCalendarDays, `Starts ${plainDay(shown.starts_on)}`],
-    c.instructor && [FaUsers, `Taught by ${c.instructor}`],
+    c.instructor && [FaUsers, `Instructor: ${c.instructor}`],
   ].filter(Boolean);
 
   return (
@@ -187,7 +187,7 @@ export default function Course() {
         <List title="Who this course is for" text={c.audience} />
         {c.teacher_bio && (
           <section>
-            <h2>Your teacher</h2>
+            <h2>Your instructor</h2>
             <div className="cp-teacher">
               {c.teacher_photo && <img src={c.teacher_photo} alt={c.instructor} loading="lazy" />}
               <div>{c.instructor && <h3>{c.instructor}</h3>}<p className="prose">{c.teacher_bio}</p></div>
