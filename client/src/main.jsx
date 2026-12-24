@@ -8,6 +8,7 @@ import '@fontsource/rubik/latin-700.css';
 import '@fontsource/rubik/latin-800.css';
 import './style.css';
 import { api } from './api.js';
+import { PAGES, PRIVATE } from './pageInfo.js';
 import { site } from './site.js';
 import { UserContext, useUser } from './user.js';
 import { Footer, Header, Loading, SlimFooter, WhatsApp } from './ui.jsx';
@@ -33,16 +34,16 @@ function Private({ children }) {
 /** /admin is one address for the owner: the login when logged out, the admin area after it. */
 function AdminArea({ children }) {
   const { user } = useUser();
-  useEffect(() => {
-    const before = document.title;
-    document.title = `Admin | ${site.name}`;
-    return () => { document.title = before; };
-  }, []);
   return user?.role === 'admin' ? children : <AdminLogin />;
 }
 
 function ScrollManager() {
   const { pathname, hash } = useLocation();
+  // The tab title. Courses and blog posts set their own when they have loaded.
+  useEffect(() => {
+    const path = pathname.replace(/\/+$/, '') || '/';
+    document.title = PAGES[path]?.[0] || PRIVATE[path] || (path.startsWith('/admin') ? PRIVATE['/admin'] : site.name);
+  }, [pathname]);
   useEffect(() => {
     const target = hash && document.getElementById(hash.slice(1));
     if (target) target.scrollIntoView();

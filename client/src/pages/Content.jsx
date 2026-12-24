@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, day, useApi } from '../api.js';
 import { LeadForm } from '../LeadForm.jsx';
+import { site } from '../site.js';
 import { ContactList, Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
 
 function MessageForm() {
@@ -98,6 +99,7 @@ export function Blogs() {
 export function Post() {
   const { slug } = useParams();
   const { data, error } = useApi(`/posts/${slug}`);
+  useEffect(() => { if (data) document.title = `${data.title} | ${site.name}`; }, [data]);
   if (error) return <Problem error={error} />;
   if (!data) return <Loading />;
   return (

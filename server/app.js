@@ -17,6 +17,7 @@ import { createPasswordReset } from './passwordReset.js';
 import { createZoom, meetingId } from './zoom.js';
 import { createPaymentSms } from './paymentSms.js';
 import { isDuplicate, isInUse } from './db.js';
+import { createSeo } from './seo.js';
 import { exportContent, importContent } from './content.js';
 import { EDITABLE, HttpError, email, fail, newPassword, phone, readRow, text } from './validate.js';
 
@@ -712,14 +713,22 @@ export function createApp(db, env) {
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
   // ---- Built website (production) ----
+  const seo = createSeo(db, env);
+  app.get('/robots.txt', (req, res) => res.type('text').send(seo.robots()));
+  app.get('/sitemap.xml', async (req, res) => res.type('xml').send(await seo.sitemap()));
   const dist = path.join(import.meta.dirname, '..', 'dist');
   if (fs.existsSync(dist)) {
     // The names of these files change with their content, so browsers and Cloudflare may keep them.
     app.use('/assets', express.static(path.join(dist, 'assets'), { immutable: true, maxAge: '1y' }), (req, res) => {
       res.status(404).set('Cache-Control', 'no-store').end();
     });
-    app.use(express.static(dist));
-    app.use((req, res, next) => (req.method === 'GET' ? res.sendFile(path.join(dist, 'index.html')) : next()));
+    app.use(express.static(dist, { index: false }));
+    app.use(async (req, res, next) => {
+      if (!['GET', 'HEAD'].includes(req.method)) return next();
+      const page = await seo.info(req.path);
+      const html = await fs.promises.readFile(path.join(dist, 'index.html'), 'utf8');
+      return res.status(page.status).set('Cache-Control', 'no-cache').type('html').send(seo.fill(html, page));
+    });
   }
 
   app.use((err, req, res, next) => {

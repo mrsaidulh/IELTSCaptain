@@ -29,10 +29,7 @@ export default function Offer() {
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (!o) return undefined;
-    const before = document.title;
-    document.title = `${o.title} | ${site.name}`;
-    return () => { document.title = before; };
+    if (o) document.title = `${o.title} | ${site.name}`;
   }, [o]);
   // The visitor's clock may be wrong, so the time left is counted from the server's.
   const [offset, setOffset] = useState(0);

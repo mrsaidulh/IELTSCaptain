@@ -106,11 +106,6 @@ export default function Webinar() {
   const at = webinar && when(webinar);
 
   useEffect(() => {
-    const before = document.title;
-    document.title = `Free IELTS webinar | ${site.name}`;
-    return () => { document.title = before; };
-  }, []);
-  useEffect(() => {
     const observer = new IntersectionObserver(([e]) => setFormSeen(e.isIntersecting));
     observer.observe(form.current);
     return () => observer.disconnect();

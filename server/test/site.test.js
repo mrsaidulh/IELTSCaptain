@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { openDb } from '../db.js';
 import { createApp } from '../app.js';
 import { seed } from '../seed.js';
+import { createSeo } from '../seo.js';
 import { classState, scheduleText } from '../classTime.js';
 
 const env = {
@@ -951,4 +952,32 @@ test('a batch has a dated class list with topics, and each class its own link', 
   assert.equal((await s('POST', `/admin/batches/${b2.id}/plan`)).status, 403);
   assert.equal((await s('GET', '/courses/topic-course')).data.topics.length, 3);
   assert.ok(match);
+});
+
+test('Google gets the brand name, and a title and text for each page', async () => {
+  const seo = createSeo(db, {});
+  const page = async (path) => { const p = await seo.info(path); return { ...p, html: seo.fill('<head><meta name="description" content="x" /><title>x</title></head>', p) }; };
+  const home = await page('/');
+  const [, json] = home.html.match(/ld\+json">(.*?)<\/script>/);
+  assert.deepEqual([JSON.parse(json)['@graph'][0]['@type'], JSON.parse(json)['@graph'][0].name], ['WebSite', 'IELTS Captain']);
+  assert.match(home.html, /rel="canonical" href="https:\/\/ieltscaptain\.com\/"/);
+
+  await db.run("INSERT INTO courses (slug, title, summary, description, category, price, published) VALUES ('seo-course', ?, ?, 'x', 'x', 1, 1)", ['Tom & "Jerry" </script><b>$&', 'word '.repeat(60)]);
+  await db.run("INSERT INTO courses (slug, title, summary, description, category, price, published) VALUES ('seo-hidden', 'Secret', 'x', 'x', 'x', 1, 0)");
+  const course = await page('/courses/seo-course/');
+  assert.equal(course.html.match(/<\/script>/g).length, 1);
+  assert.match(course.html, /<title>Tom &amp; &quot;Jerry&quot; &lt;\/script&gt;&lt;b&gt;\$&amp; \| IELTS Captain<\/title>/);
+  assert.match(course.html, /canonical" href="https:\/\/ieltscaptain\.com\/courses\/seo-course"/);
+  assert.ok(course.description.length <= 160);
+  for (const [path, status] of [['/courses/seo-hidden', 200], ['/dashboard', 200], ['/admin/students/1', 200], ['/checkout/seo-course', 200], ['/offer/x', 200], ['/courses/nope', 404], ['/blogs/nope', 404], ['/wp-login.php', 404], ['/courses/%E0%A4%A', 404], ['/constructor', 404]]) {
+    const p = await page(path);
+    assert.deepEqual([path, p.status, /noindex/.test(p.html), /canonical/.test(p.html)], [path, status, true, false]);
+  }
+  const at = `http://localhost:${server.address().port}`;
+  const map = await fetch(`${at}/sitemap.xml`);
+  assert.match(map.headers.get('content-type'), /xml/);
+  const urls = await map.text();
+  assert.ok(urls.includes('<loc>https://ieltscaptain.com/courses/seo-course</loc>'));
+  assert.equal(/seo-hidden|admin|dashboard/.test(urls), false);
+  assert.match(await (await fetch(`${at}/robots.txt`)).text(), /Sitemap: https:\/\/ieltscaptain\.com\/sitemap\.xml/);
 });

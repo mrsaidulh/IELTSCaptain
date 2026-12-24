@@ -141,10 +141,7 @@ export default function Course() {
   const { data: c, error, reload } = useApi(`/courses/${slug}`);
   const [picked, setPicked] = useState(null);
   useEffect(() => {
-    if (!c) return undefined;
-    const before = document.title;
-    document.title = `${c.title} | ${site.name}`;
-    return () => { document.title = before; };
+    if (c) document.title = `${c.title} | ${site.name}`;
   }, [c]);
   if (error) return <Problem error={error} />;
   if (!c) return <Loading />;
