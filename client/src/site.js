@@ -9,7 +9,7 @@ export const site = {
   // Digits only, with 880. The green chat button opens this number. Empty hides the button.
   whatsapp: '8801886327284',
   // Paste full https:// links. Until then the icon is shown without a link.
-  social: { facebook: '', youtube: '', instagram: '' },
+  social: { facebook: 'https://www.facebook.com/ieltscaptain', youtube: '', instagram: '' },
   // The CRM behind the contact and webinar forms. "npm run dev" uses the CRM on this computer.
   crmUrl: import.meta.env.DEV ? 'http://localhost:3000' : 'https://crm.ieltscaptain.com',
   // Paste your Trustpilot page link to show the badge on reviews.
