@@ -800,3 +800,56 @@ test('the admin can look at the dashboard of a student, without being logged in 
   const boss = await db.get("SELECT id FROM users WHERE role = 'admin'");
   assert.equal((await admin('GET', `/admin/students/${boss.id}/dashboard`)).status, 404);
 });
+
+test('courses can be copied to another site without touching its students', async () => {
+  const at = await listen(createApp(db, env));
+  const admin = browser(at), s = browser(at);
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const make = async (title, slug) => (await admin('POST', '/admin/courses', { title, slug, price: 5000, reviews: 7, rating: 5, published: true })).data.id;
+  const batch = { starts_on: '2097-01-05', class_days: '6', class_time: '21:00', class_minutes: 60, seats: 25, published: true };
+  const paid = await make('Copy Paid Course', 'copy-paid');
+  const stays = await make('Copy Same Course', 'copy-same');
+  const { data: b1 } = await admin('POST', '/admin/batches', { ...batch, course_id: stays, name: 'C1', join_url: 'https://zoom.example.com/copy-secret' });
+  await s('POST', '/register', { name: 'Copy Student', email: 'copy@example.com', phone: '01711111111', password: 'password123' });
+  const { id: user } = await db.get('SELECT id FROM users WHERE email = ?', ['copy@example.com']);
+  await admin('POST', '/admin/enrol', { user_id: user, course_id: stays, batch_id: b1.id, amount: '900', method: 'cash' });
+
+  const { data: out } = await admin('GET', '/admin/content');
+  assert.equal(/copy-secret|copy@example|password|"reviews"/.test(JSON.stringify(out)), false);
+  assert.ok(out.courses.find((c) => c.title === 'Copy Same Course').batches.some((b) => b.name === 'C1'));
+
+  // On the PC the paid course was renamed, and the other one has a new price and two more batches
+  const file = { kind: out.kind, courses: [
+    { title: 'Copy Renamed Course', slug: 'copy-paid', price: 100, published: true, reviews: 89, lessons: [{ title: 'L1', position: 1 }], batches: [{ ...batch, name: 'N1' }] },
+    { title: 'Copy  same course', slug: 'other', price: 6000, published: true, lessons: [], batches: [{ ...batch, name: 'c1', seats: 1 }, { ...batch, name: 'C2 (example)' }] }] };
+  const orders = JSON.stringify(await db.all('SELECT * FROM orders ORDER BY id'));
+  const before = JSON.stringify(await db.all('SELECT * FROM courses ORDER BY id'));
+  const { data: plan } = await admin('POST', '/admin/content', { file });
+  assert.deepEqual(plan.courses, [{ title: 'Copy Renamed Course', isNew: true, lessons: 1, batches: [{ name: 'N1', open: true }] },
+    { title: 'Copy  same course', isNew: false, lessons: 0, batches: [{ name: 'C2 (example)', open: false }] }]);
+  assert.ok(plan.others.includes('Copy Paid Course'));
+  assert.equal(JSON.stringify(await db.all('SELECT * FROM courses ORDER BY id')), before); // looking changes nothing
+
+  // One bad row stops the whole file before anything is written
+  const bad = { ...file, courses: [...file.courses, { title: 'Bad', price: 'x' }] };
+  assert.equal((await admin('POST', '/admin/content', { file: bad, apply: true })).status, 400);
+  assert.equal(JSON.stringify(await db.all('SELECT * FROM courses ORDER BY id')), before);
+
+  assert.equal((await admin('POST', '/admin/content', { file, apply: true })).status, 200);
+  const course = (id) => db.get('SELECT * FROM courses WHERE id = ?', [id]);
+  assert.deepEqual([(await course(paid)).title, (await course(paid)).price, (await course(paid)).published], ['Copy Paid Course', 5000, 1]);
+  assert.deepEqual([(await course(stays)).slug, (await course(stays)).price, (await course(stays)).reviews], ['copy-same', 6000, 7]);
+  const added = await db.get('SELECT * FROM courses WHERE slug = ?', ['copy-renamed-course']);
+  assert.deepEqual([added.price, added.reviews], [100, 0]);
+  const c1 = await db.get('SELECT * FROM batches WHERE id = ?', [b1.id]);
+  assert.deepEqual([c1.seats, c1.join_url], [25, 'https://zoom.example.com/copy-secret']);
+  assert.match((await db.get('SELECT schedule FROM batches WHERE name = ?', ['N1'])).schedule, /9:00 PM/);
+  assert.equal(JSON.stringify(await db.all('SELECT * FROM orders ORDER BY id')), orders);
+
+  // The same file again adds nothing
+  const { data: again } = await admin('POST', '/admin/content', { file, apply: true });
+  assert.deepEqual(again.courses.map((c) => [c.isNew, c.lessons, c.batches.length]), [[false, 0, 0], [false, 0, 0]]);
+
+  assert.equal((await s('GET', '/admin/content')).status, 403);
+  assert.equal((await admin('POST', '/admin/content', { file: { courses: [] } })).status, 400);
+});

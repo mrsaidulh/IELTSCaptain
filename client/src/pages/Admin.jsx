@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, day, money, plainDay, useApi } from '../api.js';
 import { attendedText, MyAttendance, Register } from '../Attendance.jsx';
+import { CopyCourses } from '../CopyCourses.jsx';
 import { courseDraft } from '../courseDraft.js';
 import { useUser } from '../user.js';
 import { Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
@@ -671,6 +672,7 @@ const TABS = {
   Blog: () => <Manager table="posts" />,
   Vocabulary: () => <Manager table="vocabulary" />,
   Subscribers: () => <Table url="/admin/subscribers" head={['Email', 'Date']} row={(s) => [s.email, day(s.created_at)]} />,
+  'Copy courses': () => <CopyCourses />,
 };
 
 export default function Admin() {

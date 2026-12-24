@@ -606,3 +606,9 @@ p.batch-card { margin: 10px 0 18px; }
 .viewing .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding-block: 12px; }
 .viewing p { flex: 1 1 260px; margin: 0; }
 .account-actions a { text-decoration: none; }
+.copy-courses form { margin-top: 18px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; }
+.copy-courses h3 { margin: 0 0 8px; font-size: 18px; }
+.copy-file { display: block; margin: 14px 0; }
+.copy-file input { display: block; max-width: 100%; margin-top: 6px; }
+.copy-plan { margin: 16px 0; }
+.copy-plan li { padding: 12px 0; border-bottom: 1px solid var(--line); }

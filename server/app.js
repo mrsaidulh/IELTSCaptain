@@ -16,6 +16,7 @@ import { createPasswordReset } from './passwordReset.js';
 import { createZoom, meetingId } from './zoom.js';
 import { createPaymentSms } from './paymentSms.js';
 import { isDuplicate, isInUse } from './db.js';
+import { exportContent, importContent } from './content.js';
 import { EDITABLE, HttpError, email, fail, newPassword, phone, readRow, text } from './validate.js';
 
 const WEEK = 7 * 24 * 60 * 60;
@@ -45,6 +46,7 @@ export function createApp(db, env) {
     },
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' }, // YouTube embeds need a referrer
   }));
+  app.use('/api/admin/content', express.json({ limit: '2mb' })); // a file with all courses
   app.use(express.json({ limit: '200kb' }));
   app.use(cookieParser());
 
@@ -601,6 +603,9 @@ export function createApp(db, env) {
     res.json({ ok: true });
   });
   admin.delete('/students/:id/device', async (req, res) => { await devices.reset(Number(req.params.id) || 0); res.json({ ok: true }); });
+
+  admin.get('/content', async (req, res) => res.json(await exportContent(db)));
+  admin.post('/content', async (req, res) => res.json(await importContent(db, { file: req.body.file, apply: req.body.apply === true, hideOthers: req.body.hideOthers === true })));
 
   for (const [table, fields] of Object.entries(EDITABLE)) {
     const cols = fields.map(([c]) => c);
