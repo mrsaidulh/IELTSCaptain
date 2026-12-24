@@ -55,3 +55,17 @@ export function classIsOn(b, now) {
   const next = days(b).length && b.class_time ? nextClass(b, now) : null;
   return next !== null && now >= next - EARLY;
 }
+
+/** The day in Bangladesh, e.g. "2027-01-09" */
+export const today = (now = Date.now()) => new Date(now + BD).toISOString().slice(0, 10);
+export const isOver = (b, now) => !!b.ends_on && b.ends_on < today(now);
+
+/** Whether two batches ever have class at the same time. One Zoom user can teach only one of them. */
+export function clash(a, b) {
+  if (!a.class_time || !b.class_time) return false;
+  if ((a.ends_on && a.ends_on < b.starts_on) || (b.ends_on && b.ends_on < a.starts_on)) return false;
+  const WEEK = 7 * 1440;
+  const starts = (x) => days(x).map((d) => d * 1440 + minutes(x.class_time));
+  // How long after the other one a class starts, also over midnight and from Saturday to Sunday
+  return starts(a).some((s) => starts(b).some((t) => (t - s + WEEK) % WEEK < a.class_minutes || (s - t + WEEK) % WEEK < b.class_minutes));
+}

@@ -10,7 +10,7 @@ import jwt from 'jsonwebtoken';
 import { createCrmSync } from './crmSync.js';
 import { createActivity, visitorIp } from './activity.js';
 import { createAttendance, MARKS } from './attendance.js';
-import { classState, daysText, scheduleText, timeText } from './classTime.js';
+import { clash, classState, daysText, isOver, scheduleText, timeText } from './classTime.js';
 import { createDevices, deviceName } from './devices.js';
 import { createPasswordReset } from './passwordReset.js';
 import { createZoom, meetingId } from './zoom.js';
@@ -496,6 +496,43 @@ export function createApp(db, env) {
   admin.get('/subscribers', async (req, res) => res.json(await db.all('SELECT * FROM subscribers ORDER BY id DESC')));
 
   // Who is in a batch, with which device, and when they came
+  // Every batch gets its own meeting: with a shared one, students could enter each other's class.
+  const checkLink = async (id, url) => {
+    if (!url) return;
+    const same = (x) => x.join_url === url || (meetingId(url) && meetingId(x.join_url) === meetingId(url));
+    const other = (await db.all("SELECT * FROM batches WHERE id <> ? AND join_url <> ''", [id])).find((x) => !isOver(x) && same(x));
+    if (other) fail(409, `${other.name} already uses this class link. Schedule a separate Zoom meeting for each batch.`);
+  };
+  // Students of the batch lose their personal links to a meeting it no longer uses.
+  const linkChanged = async (id) => {
+    if (!zoom.connected) return;
+    for (const { user_id } of await db.all("SELECT DISTINCT user_id FROM orders WHERE batch_id = ? AND status = 'approved'", [id])) await zoom.tidy(user_id);
+  };
+  // All batches on one page
+  admin.get('/timetable', async (req, res) => {
+    const rows = await db.all(`SELECT b.*, c.title AS course,
+        (SELECT COUNT(DISTINCT o.user_id) FROM orders o WHERE o.batch_id = b.id AND o.status = 'approved') AS students
+      FROM batches b JOIN courses c ON c.id = b.course_id ORDER BY b.name, b.id`);
+    const running = rows.filter((b) => !isOver(b));
+    res.json({
+      zoom: zoom.connected,
+      batches: rows.map((b) => ({
+        ...b, ...classState(b), over: isOver(b),
+        clashes: isOver(b) ? [] : running.filter((x) => x.id !== b.id && clash(b, x)).map((x) => x.name),
+      })),
+    });
+  });
+  admin.put('/batches/:id/link', async (req, res) => {
+    const b = await findBatch(req);
+    const url = String(req.body.join_url ?? '').trim();
+    if (url && (!/^https:\/\/\S+$/.test(url) || url.length > 500)) fail(400, 'Paste the full class link. It starts with https://');
+    await checkLink(b.id, url);
+    await db.run('UPDATE batches SET join_url = ? WHERE id = ?', [url, b.id]);
+    linkChanged(b.id).catch((e) => console.error('Zoom:', e.message));
+    // Registration is turned on at once, so a new link is ready for personal links.
+    const problem = zoom.connected && url ? (meetingId(url) ? await zoom.prepare(url).catch((e) => e.message) : 'This is not a Zoom meeting link, so students cannot get personal links.') : '';
+    res.json({ ok: true, problem });
+  });
   const findBatch = async (req) => await db.get('SELECT * FROM batches WHERE id = ?', [Number(req.params.id) || 0]) || fail(404, 'Batch not found.');
   admin.get('/batches/:id/class', async (req, res) => {
     const b = await findBatch(req);
@@ -582,6 +619,7 @@ export function createApp(db, env) {
     });
     admin.post(`/${table}`, async (req, res) => {
       const values = readRow(table, req.body);
+      if (table === 'batches') await checkLink(0, values[cols.indexOf('join_url')]);
       const r = await save(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, values);
       await describe(r.id, values);
       if (table === 'batches') await attendance.update();
@@ -590,9 +628,13 @@ export function createApp(db, env) {
     admin.put(`/${table}/:id`, async (req, res) => {
       const values = readRow(table, req.body);
       const id = Number(req.params.id) || 0;
-      if (table === 'batches') await attendance.update(); // classes that are over keep the old times
+      if (table === 'batches') {
+        await checkLink(id, values[cols.indexOf('join_url')]);
+        await attendance.update(); // classes that are over keep the old times
+      }
       await save(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...values, id]);
       await describe(id, values);
+      if (table === 'batches') linkChanged(id).catch((e) => console.error('Zoom:', e.message));
       res.json({ ok: true });
     });
     admin.delete(`/${table}/:id`, async (req, res) => {

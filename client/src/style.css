@@ -591,3 +591,14 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
 .mark { padding: 6px 8px; border: 1px solid #a8a4b5; border-radius: 8px; background: #fff; font-size: 14px; }
 .mark.late { background: #fff3d6; color: #7a5200; }
 .mark.absent { background: #fdecee; color: #a30d23; }
+.batch-list { margin: 26px 0 0; padding: 0; list-style: none; }
+.batch-list li { margin-bottom: 16px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; }
+.batch-list h3 { margin: 0; }
+.batch-top { display: flex; flex-wrap: wrap; gap: 8px 32px; margin-bottom: 14px; }
+.batch-top > * { flex: 1 1 200px; margin: 0; }
+.batch-top b { font-weight: 500; color: var(--ink); }
+.batch-list small { display: block; }
+.batch-list .bad { color: #a30d23; }
+.link-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.link-box input { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border: 1px solid #a8a4b5; border-radius: 8px; font: inherit; }
+.link-box button { padding: 9px 14px; border: 1px solid #a8a4b5; border-radius: 8px; background: #fff; font: inherit; color: var(--ink); cursor: pointer; }

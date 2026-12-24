@@ -588,10 +588,83 @@ function Orders() {
   );
 }
 
+/** The link box of one batch. Saving it also turns on personal links in that Zoom meeting. */
+function LinkBox({ batch, onSaved }) {
+  const [saved, setSaved] = useState(null); // { ok } or { problem }
+  const f = useForm(async (v) => {
+    setSaved(null);
+    const { problem } = await api(`/admin/batches/${batch.id}/link`, 'PUT', v);
+    setSaved(problem ? { problem } : { ok: true });
+    onSaved();
+  });
+  return (
+    <form className="link-box" onSubmit={f.onSubmit}>
+      <input name="join_url" type="url" aria-label={`Zoom link of ${batch.name}`} placeholder="Paste the Zoom link of this batch" defaultValue={batch.join_url} autoComplete="off" />
+      <button disabled={f.busy}>Save link</button>
+      {saved?.ok && <small role="status">Saved</small>}
+      {saved?.problem && <small className="bad" role="alert">The link is saved, but students cannot join yet. {saved.problem}</small>}
+      <Result form={f} />
+    </form>
+  );
+}
+
+/** Every batch of every course on one page: time, students, Zoom link and attendance */
+function Batches() {
+  const { data, error, reload } = useApi('/admin/timetable');
+  const courses = useApi('/admin/courses').data || [];
+  const [view, setView] = useState(null); // { list }, { register } or { edit, course }
+  const [course, setCourse] = useState('');
+  const close = () => { setView(null); reload(); };
+  if (view?.list) return <ClassList id={view.list} onClose={close} />;
+  if (view?.register) return <Register id={view.register} onClose={close} />;
+  if (view?.edit) return <Editor table="batches" row={view.edit} extra={{ course_id: view.course }} onClose={close} />;
+  if (error) return <Problem error={error} />;
+  if (!data) return <Loading />;
+  // The next class comes first, finished batches last.
+  const list = [...data.batches].sort((a, b) => a.over - b.over || (a.nextAt || Infinity) - (b.nextAt || Infinity) || 0);
+  return (
+    <>
+      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); setView({ edit: {}, course: Number(course) }); }}>
+        <label className="field"><span>New batch for</span>
+          <select required value={course} onChange={(e) => setCourse(e.target.value)}>
+            <option value="" disabled>Choose the course</option>
+            {courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+          </select>
+        </label>
+        <button className="btn red">Add batch</button>
+      </form>
+      {!data.zoom && <p className="note bad">Zoom is not connected on this website yet. Until then, all students of a batch get the same link and could share it.</p>}
+      {!list.length && <p className="state">No batches yet.</p>}
+      <ul className="batch-list">
+        {list.map((b) => (
+          <li key={b.id}>
+            <div className="batch-top">
+              <div>
+                <h3>{b.name} {b.over ? <span className="badge">Finished</span> : b.open && b.join_url ? <span className="badge approved">Join button is open</span> : !b.join_url && <span className="badge rejected">No Zoom link</span>}</h3>
+                <p>{b.course}</p>
+              </div>
+              <p><b>{b.schedule || 'No class time'}</b>{!b.over && b.nextAt && <small>Next class: {clock(b.nextAt)}</small>}</p>
+              <p><b>{b.students}{b.seats > 0 && ` of ${b.seats}`} students</b>{b.seats > 0 && b.students > b.seats && <small className="bad">More than the seats</small>}</p>
+            </div>
+            {b.clashes.length > 0 && <p className="note bad">Same class time as {b.clashes.join(', ')}. One Zoom user can usually run only one meeting at a time.</p>}
+            {!b.over && <LinkBox batch={b} onSaved={reload} />}
+            <div className="row-actions">
+              <button type="button" onClick={() => setView({ list: b.id })}>Students</button>
+              <button type="button" onClick={() => setView({ register: b.id })}>Attendance</button>
+              <button type="button" onClick={() => setView({ edit: b, course: b.course_id })}>Edit days and time</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 const TABS = {
   Orders: () => <Orders />,
   Courses: () => <Manager table="courses" />,
   Offers: () => <Manager table="offers" />,
+  Batches: () => <Batches />,
   Students: () => <Students />,
   Messages: () => <Table url="/admin/messages" head={['From', 'Message', 'Date']} row={(m) => [<><b>{m.name}</b><small>{m.email}</small><small>{m.phone}</small></>, <span className="prose">{m.message}</span>, day(m.created_at)]} />,
   Blog: () => <Manager table="posts" />,

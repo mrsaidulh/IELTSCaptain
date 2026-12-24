@@ -70,8 +70,8 @@ test('a batch shows its seats, keeps its class links private and follows the ord
   const batch = { course_id: course.id, name: 'Batch 1', starts_on: '2099-01-05', class_days: '1,6', class_time: '21:00', class_minutes: 90, seats: 1, published: true,
     join_url: 'https://zoom.example.com/secret', lms_url: 'https://learn.example.com/secret' };
   const { data: b } = await admin('POST', '/admin/batches', batch);
-  await admin('POST', '/admin/batches', { ...batch, name: 'Old', starts_on: '2020-01-05' });
-  await admin('POST', '/admin/batches', { ...batch, name: 'Closed', published: false });
+  await admin('POST', '/admin/batches', { ...batch, name: 'Old', starts_on: '2020-01-05', join_url: 'https://zoom.example.com/secret-old' });
+  await admin('POST', '/admin/batches', { ...batch, name: 'Closed', published: false, join_url: 'https://zoom.example.com/secret-closed' });
   assert.equal((await admin('POST', '/admin/batches', { ...batch, starts_on: '2099-02-31' })).status, 400);
   assert.equal((await admin('POST', '/admin/batches', { ...batch, ends_on: '2099-01-04' })).status, 400);
   assert.equal((await admin('POST', '/admin/batches', { ...batch, join_url: 'javascript:alert(1)' })).status, 400);
@@ -95,7 +95,7 @@ test('a batch shows its seats, keeps its class links private and follows the ord
   assert.equal((await admin('DELETE', `/admin/batches/${b.id}`)).status, 409);
 
   // The admin can move a student, but not into another course's batch
-  const { data: other } = await admin('POST', '/admin/batches', { ...batch, course_id: 2 });
+  const { data: other } = await admin('POST', '/admin/batches', { ...batch, course_id: 2, join_url: 'https://zoom.example.com/secret-other' });
   assert.equal((await admin('PUT', `/admin/orders/${order.data.id}/batch`, { batch_id: other.id })).status, 400);
   assert.equal((await admin('PUT', `/admin/orders/${order.data.id}/batch`, { batch_id: 0 })).status, 200);
   assert.equal((await s('GET', '/courses/live-course')).data.myBatch, null);
@@ -736,4 +736,41 @@ test('attendance is marked when a class ends, and the admin can correct it', asy
   classes = await register();
   assert.equal(classes[0].extra, 1);
   assert.deepEqual(marks(classes[0]), { Early: 'absent', Slow: 'present', Away: 'absent', Blocked: 'absent' });
+});
+
+test('all batches are on one page, with clashes, and a class link belongs to one batch', async () => {
+  const { clash } = await import('../classTime.js');
+  const x = { starts_on: '2027-01-09', ends_on: '', class_days: '6,1,3', class_time: '21:00', class_minutes: 120 };
+  assert.equal(clash(x, { ...x, class_time: '22:59' }), true);
+  assert.equal(clash(x, { ...x, class_time: '23:00' }), false); // one ends when the other starts
+  assert.equal(clash(x, { ...x, class_days: '0,2,4' }), false);
+  assert.equal(clash({ ...x, class_time: '23:30' }, { ...x, class_days: '0', class_time: '01:00' }), true); // Saturday night into Sunday
+  assert.equal(clash({ ...x, ends_on: '2027-02-01' }, { ...x, starts_on: '2027-02-02' }), false);
+
+  const at = await listen(createApp(db, env));
+  const admin = browser(at);
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const { data: course } = await admin('POST', '/admin/courses', { title: 'Many Batches', price: 900, published: true });
+  const batch = { ...x, course_id: course.id, starts_on: '2098-01-05', seats: 25, published: true };
+  const add = async (more) => (await admin('POST', '/admin/batches', { ...batch, ...more })).data.id;
+  const a = await add({ name: 'M1' }), b = await add({ name: 'M2', class_time: '22:00' }), c = await add({ name: 'M3', class_days: '5' });
+  const list = async () => (await admin('GET', '/admin/timetable')).data.batches.filter((y) => y.course_id === course.id);
+  assert.deepEqual((await list()).map((y) => y.clashes.filter((n) => /^M\d$/.test(n))), [['M2'], ['M1'], []]);
+
+  const link = (id, join_url) => admin('PUT', `/admin/batches/${id}/link`, { join_url });
+  assert.equal((await link(a, 'https://us06web.zoom.us/j/81234567890?pwd=abc')).status, 200);
+  assert.equal((await link(a, 'https://us06web.zoom.us/j/81234567890?pwd=abc')).status, 200); // its own link again
+  const refused = await link(b, 'https://zoom.us/j/81234567890'); // the same meeting, written another way
+  assert.deepEqual([refused.status, /^M1 already uses/.test(refused.data.error)], [409, true]);
+  assert.equal((await admin('PUT', `/admin/batches/${c}`, { ...batch, name: 'M3', class_days: '5', join_url: 'https://zoom.us/j/81234567890' })).status, 409);
+  assert.equal((await admin('POST', '/admin/batches', { ...batch, name: 'M4', join_url: 'https://zoom.us/j/81234567890' })).status, 409);
+  assert.equal((await link(b, 'zoom.us/j/1')).status, 400);
+  assert.equal((await link(b, 'https://zoom.us/j/82234567890')).status, 200);
+  assert.equal((await link(b, '')).status, 200);
+  assert.deepEqual((await list()).map((y) => !!y.join_url), [true, false, false]);
+
+  const s = browser(at);
+  await s('POST', '/register', { name: 'Nosy', email: 'nosy-timetable@example.com', phone: '01711111111', password: 'password123' });
+  assert.equal((await s('GET', '/admin/timetable')).status, 403);
+  assert.equal((await s('PUT', `/admin/batches/${b}/link`, { join_url: 'https://zoom.us/j/83234567890' })).status, 403);
 });
