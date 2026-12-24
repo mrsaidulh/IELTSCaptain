@@ -5,6 +5,7 @@ import { MyAttendance } from '../Attendance.jsx';
 import { BatchChoice } from '../BatchChoice.jsx';
 import { useUser } from '../user.js';
 import { NextClass } from '../LiveClass.jsx';
+import { MyClasses } from '../MyClasses.jsx';
 import { AccountForm, ResetForm } from './Auth.jsx';
 import { CourseCard, Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
 
@@ -184,6 +185,7 @@ function DashboardView({ user, data, attendance, onChange, onLogout, readOnly })
       <div className="wrap page dash">
         <div>
           {classes.map((o) => <NextClass key={o.id} title={o.title} batch={o.batch} courseId={o.course_id} onChange={onChange} readOnly={readOnly} />)}
+          <MyClasses orders={active} attendance={attendance || []} readOnly={readOnly} />
           <h2>My courses</h2>
           {!active.length && <p>You have no open course yet. <Link to="/courses">See our courses</Link></p>}
           <ul className="dash-courses">

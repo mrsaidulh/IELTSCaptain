@@ -820,13 +820,13 @@ test('courses can be copied to another site without touching its students', asyn
 
   // On the PC the paid course was renamed, and the other one has a new price and two more batches
   const file = { kind: out.kind, courses: [
-    { title: 'Copy Renamed Course', slug: 'copy-paid', price: 100, published: true, reviews: 89, lessons: [{ title: 'L1', position: 1 }], batches: [{ ...batch, name: 'N1' }] },
+    { title: 'Copy Renamed Course', slug: 'copy-paid', price: 100, published: true, reviews: 89, lessons: [{ title: 'L1', position: 1 }], topics: [{ title: 'T1', classes: 2 }], batches: [{ ...batch, name: 'N1' }] },
     { title: 'Copy  same course', slug: 'other', price: 6000, published: true, lessons: [], batches: [{ ...batch, name: 'c1', seats: 1 }, { ...batch, name: 'C2 (example)' }] }] };
   const orders = JSON.stringify(await db.all('SELECT * FROM orders ORDER BY id'));
   const before = JSON.stringify(await db.all('SELECT * FROM courses ORDER BY id'));
   const { data: plan } = await admin('POST', '/admin/content', { file });
-  assert.deepEqual(plan.courses, [{ title: 'Copy Renamed Course', isNew: true, lessons: 1, batches: [{ name: 'N1', open: true }] },
-    { title: 'Copy  same course', isNew: false, lessons: 0, batches: [{ name: 'C2 (example)', open: false }] }]);
+  assert.deepEqual(plan.courses, [{ title: 'Copy Renamed Course', isNew: true, lessons: 1, topics: 1, batches: [{ name: 'N1', open: true }] },
+    { title: 'Copy  same course', isNew: false, lessons: 0, topics: 0, batches: [{ name: 'C2 (example)', open: false }] }]);
   assert.ok(plan.others.includes('Copy Paid Course'));
   assert.equal(JSON.stringify(await db.all('SELECT * FROM courses ORDER BY id')), before); // looking changes nothing
 
@@ -852,4 +852,103 @@ test('courses can be copied to another site without touching its students', asyn
 
   assert.equal((await s('GET', '/admin/content')).status, 403);
   assert.equal((await admin('POST', '/admin/content', { file: { courses: [] } })).status, 400);
+});
+
+test('a batch has a dated class list with topics, and each class its own link', async () => {
+  const at = await listen(createApp(db, env));
+  const admin = browser(at), s = browser(at);
+  const HOUR = 3600_000;
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const { data: course } = await admin('POST', '/admin/courses', { title: 'Topic Course', price: 900, published: true });
+  const topic = async (title, classes, position) => (await admin('POST', '/admin/topics', { course_id: course.id, title, classes, position })).data.id;
+  const batch = { course_id: course.id, starts_on: '2098-01-04', class_days: '6,1', class_time: '21:00', class_minutes: 60, seats: 25, published: true }; // starts on a Saturday
+  const { data: b } = await admin('POST', '/admin/batches', { ...batch, name: 'T1' });
+  const { data: b2 } = await admin('POST', '/admin/batches', { ...batch, name: 'T2', class_time: '15:00' });
+  const build = (id) => admin('POST', `/admin/batches/${id}/plan`);
+  const plan = async (id = b.id) => (await admin('GET', `/admin/batches/${id}/plan`)).data;
+  const bdt = (ms) => new Date(ms + 6 * HOUR).toISOString().slice(0, 16);
+  const show = async (id) => (await plan(id)).classes.map((c) => `${bdt(c.starts_at).slice(5, 10)} ${c.cancelled ? '-' : c.name}`);
+
+  assert.equal((await build(b.id)).status, 400); // no topics yet
+  assert.equal((await admin('POST', '/admin/topics', { course_id: course.id, title: 'X', classes: 0 })).status, 400);
+  const match = await topic('Matching', 1, 2);
+  const skim = await topic('Skimming', 2, 1);
+  assert.equal((await build(b.id)).status, 200);
+  await build(b2.id);
+  assert.deepEqual(await show(), ['01-04 Skimming 1', '01-06 Skimming 2', '01-11 Matching']);
+  assert.deepEqual((await show(b2.id)).length, 3);
+  assert.equal(bdt((await plan(b2.id)).classes[0].starts_at), '2098-01-04T15:00');
+
+  // A student sees the topics, but no link and no way in before the admin gives one
+  await s('POST', '/register', { name: 'Topic Student', email: 'topics@example.com', phone: '01711111111', password: 'password123' });
+  const { id: user } = await db.get('SELECT id FROM users WHERE email = ?', ['topics@example.com']);
+  await admin('POST', '/admin/enrol', { user_id: user, course_id: course.id, batch_id: b.id, amount: '900', method: 'cash' });
+  const mine = async () => (await s('GET', '/my/orders')).data[0];
+  const join = () => s('POST', '/class/join', { course_id: course.id });
+  let o = await mine();
+  assert.deepEqual(o.topics.map((x) => x.title), ['Skimming', 'Matching']);
+  assert.deepEqual(o.batch.classes.map((c) => [c.name, c.hasLink, c.open]), [['Skimming 1', false, false], ['Skimming 2', false, false], ['Matching', false, false]]);
+  const start = async (i, ms, id) => { const c = (await plan(id)).classes[i]; await db.run('UPDATE planned_classes SET starts_at = ? WHERE id = ?', [Date.now() + ms, c.id]); return c.id; };
+  const now1 = await start(0, 10 * 60_000);
+  let r = await join();
+  assert.deepEqual([r.status, r.data.error], [409, 'The class link is not ready yet. Please contact us.']);
+  await admin('PUT', `/admin/batches/${b.id}/link`, { join_url: 'https://zoom.example.com/batch-t1' });
+  r = await join();
+  assert.deepEqual([r.status, r.data.url], [200, 'https://zoom.example.com/batch-t1']);
+  o = await mine();
+  assert.deepEqual([o.batch.nextName, o.batch.open, o.batch.classes[0].open, o.batch.classes[1].open], ['Skimming 1', true, true, false]);
+  assert.equal(JSON.stringify(o).includes('zoom.example'), false);
+
+  // A link for one topic goes to all its coming classes; another batch cannot use it
+  const cls = async (i, id) => (await plan(id)).classes[i];
+  const put = (c, more) => admin('PUT', `/admin/planned/${c.id}`, { topic_id: c.topic_id, starts: bdt(c.starts_at), minutes: c.minutes, join_url: c.join_url, ...more });
+  assert.equal((await put(await cls(1), { join_url: 'https://zoom.example.com/skim', same_topic: '1' })).status, 200);
+  assert.deepEqual((await plan()).classes.map((c) => c.join_url), ['https://zoom.example.com/skim', 'https://zoom.example.com/skim', '']);
+  assert.equal((await join()).data.url, 'https://zoom.example.com/skim');
+  assert.equal((await admin('PUT', `/admin/batches/${b2.id}/link`, { join_url: 'https://zoom.example.com/skim' })).status, 409);
+  assert.equal((await put(await cls(0, b2.id), { join_url: 'https://zoom.example.com/batch-t1' })).status, 409);
+  assert.equal((await put(await cls(1), { starts: '2098-01-11T21:30' })).status, 409); // on top of Matching
+  assert.equal((await put(await cls(1), { starts: '2020-01-01T10:00' })).status, 400);
+  assert.equal((await admin('DELETE', `/admin/topics/${skim}`)).status, 409);
+
+  // Cancel a class and move the topics on: the links go with the topics
+  assert.equal((await admin('PUT', `/admin/planned/${(await cls(1)).id}/cancel`, { cancelled: true, shift: true })).status, 200);
+  assert.deepEqual((await show()).slice(1), ['01-06 -', '01-11 Skimming 2', '01-13 Matching']);
+  assert.deepEqual((await plan()).classes.slice(2).map((c) => c.join_url), ['https://zoom.example.com/skim', '']);
+  assert.equal((await plan()).differs, false);
+
+  // The class ends: attendance knows the topic
+  await db.run('UPDATE batches SET marked_to = ? WHERE id = ?', [Date.now() - 3 * HOUR, b.id]);
+  await db.run('UPDATE planned_classes SET starts_at = ? WHERE id = ?', [Date.now() - 2 * HOUR, now1]);
+  await db.run('UPDATE class_joins SET created_at = ? WHERE batch_id = ?', [Date.now() - 2 * HOUR, b.id]);
+  const marks = (await admin('GET', `/admin/batches/${b.id}/attendance`)).data.classes;
+  assert.deepEqual(marks.map((c) => [c.title, c.marks[0].status]), [['Skimming 1', 'present']]);
+  assert.equal((await put(await cls(0), {})).status, 409); // over
+
+  // New topics and a new time change only the coming classes
+  await topic('Headings', 1, 3);
+  assert.equal((await plan()).differs, true);
+  await build(b.id);
+  assert.deepEqual((await show()).slice(1), ['01-04 Skimming 2', '01-06 -', '01-11 Matching', '01-13 Headings']);
+  assert.equal((await cls(1)).join_url, 'https://zoom.example.com/skim');
+  await admin('PUT', `/admin/batches/${b.id}`, { ...batch, name: 'T1', class_days: '0', join_url: 'https://zoom.example.com/batch-t1' });
+  assert.deepEqual((await show()).slice(1), ['01-05 Skimming 2', '01-06 -', '01-12 Matching', '01-19 Headings']);
+
+  // Moving to a batch that is further on warns about what the student would miss
+  await start(0, -9 * HOUR, b2.id); await start(1, -7 * HOUR, b2.id); await start(2, -5 * HOUR, b2.id);
+  await build(b2.id);
+  const { id: order } = await mine();
+  const { warning } = (await admin('GET', `/admin/orders/${order}/move/${b2.id}`)).data;
+  assert.equal(warning, 'T2 is now at: Headings. This student has not had: Skimming (1 class), Matching (1 class).');
+  await admin('PUT', `/admin/orders/${order}/batch`, { batch_id: b2.id });
+  o = await mine();
+  assert.deepEqual([o.batch.name, o.batch.nextName, o.batch.hasLink], ['T2', 'Headings', false]);
+  assert.equal((await s('GET', '/my/attendance')).data[0].title, 'Skimming 1'); // kept
+
+  // Extra class without a topic, and only the admin can change any of this
+  assert.equal((await admin('POST', `/admin/batches/${b2.id}/planned`, { topic_id: 0, title: 'Mock test', starts: '2098-03-01T10:00', minutes: 90 })).status, 200);
+  assert.equal((await show(b2.id)).at(-1), '03-01 Mock test');
+  assert.equal((await s('POST', `/admin/batches/${b2.id}/plan`)).status, 403);
+  assert.equal((await s('GET', '/courses/topic-course')).data.topics.length, 3);
+  assert.ok(match);
 });

@@ -43,7 +43,7 @@ function Upload({ onSaved }) {
           {plan.courses.map((c) => (
             <li key={c.title}>
               <b>{c.title}</b> <span className={`badge ${c.isNew ? 'approved' : 'pending'}`}>{c.isNew ? 'New course' : 'Updated'}</span>
-              <small>{[c.lessons > 0 && count(c.lessons, 'new class material'), c.batches.length > 0 && count(c.batches.length, 'new batch', 'new batches')].filter(Boolean).join(', ') || 'No new batches or materials'}</small>
+              <small>{[c.topics > 0 && count(c.topics, 'new topic'), c.lessons > 0 && count(c.lessons, 'new class material'), c.batches.length > 0 && count(c.batches.length, 'new batch', 'new batches')].filter(Boolean).join(', ') || 'No new topics, batches or materials'}</small>
               {c.batches.length > 0 && <small>{c.batches.map((b) => `${b.name}${b.open ? '' : ': closed for joining'}`).join(' · ')}</small>}
             </li>
           ))}

@@ -27,7 +27,7 @@ export function MyAttendance({ rows }) {
       <ul className="class-marks">
         {rows.map((r) => (
           <li key={r.id}>
-            <span>{classDay(r.starts_at)}, {time(r.starts_at)}<small>{r.course}, {r.batch}{!!r.extra && ', extra class'}</small></span>
+            <span>{r.title && <b>{r.title}</b>}{r.title && <br />}{classDay(r.starts_at)}, {time(r.starts_at)}<small>{r.course}, {r.batch}{!!r.extra && ', extra class'}</small></span>
             <span className={`badge ${COLOR[r.status]}`}>{MARK[r.status]}</span>
           </li>
         ))}
@@ -74,7 +74,7 @@ export function Register({ id, onClose }) {
               <select value={c.id} onChange={(e) => setPicked(Number(e.target.value))}>
                 {classes.map((x) => (
                   <option key={x.id} value={x.id}>
-                    {classDay(x.starts_at)}, {time(x.starts_at)}{x.extra ? ' (extra class)' : ''}: {x.cancelled ? 'no class' : `${x.marks.length - count(x.marks, 'absent')} of ${x.marks.length} came`}
+                    {classDay(x.starts_at)}, {time(x.starts_at)}{x.title ? `, ${x.title}` : x.extra ? ' (extra class)' : ''}: {x.cancelled ? 'no class' : `${x.marks.length - count(x.marks, 'absent')} of ${x.marks.length} came`}
                   </option>
                 ))}
               </select>

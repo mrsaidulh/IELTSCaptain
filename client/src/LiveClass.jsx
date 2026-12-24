@@ -74,13 +74,13 @@ function JoinClass({ batch, courseId, onChange }) {
 }
 
 function Enter({ batch, courseId, onChange }) {
-  if (!batch.hasLink) return <p>The class link will be here before the first class.</p>;
+  if (!batch.hasLink) return <p>The class link is coming soon. You can join here when it is ready.</p>;
   return batch.device === 'other' ? <MoveDevice deviceName={batch.deviceName} courseId={courseId} onChange={onChange} />
     : <JoinClass batch={batch} courseId={courseId} onChange={onChange} />;
 }
 
 /** For the admin: how the Join button looks for the student now. It cannot be pressed. */
-const JoinPreview = ({ batch }) => (!batch.hasLink ? <p>The class link will be here before the first class.</p> : (
+const JoinPreview = ({ batch }) => (!batch.hasLink ? <p>The class link is coming soon. You can join here when it is ready.</p> : (
   <>
     <button type="button" className="btn red" disabled><FaVideo aria-hidden="true" />Join live class</button>
     <p>{batch.open ? 'The student can press this button now.' : 'This button opens 15 minutes before each class.'}</p>
@@ -102,9 +102,10 @@ export function NextClass({ title, batch, courseId, onChange, readOnly }) {
   // Opened by the teacher, outside the normal class times
   const extra = batch?.open && !(batch.nextAt - Date.now() <= 15 * 60_000 && batch.nextAt);
   return (
-    <section className="my-class next-class">
+    <section className="my-class next-class" id={`class-${courseId}`}>
       <p className="when-label">{batch?.open ? 'Your class is open' : 'Your next class'}</p>
       <h2>{title}</h2>
+      {batch?.nextName && !extra && <p className="topic-now">{batch.nextName}</p>}
       {!batch ? <p>We are choosing your batch. Your class time and Join button will be here soon.</p> : (
         <>
           <BatchFacts batch={batch} />
@@ -127,7 +128,7 @@ export function MyClass({ batch, courseId, onChange }) {
       {batch ? (
         <>
           <BatchFacts batch={batch} />
-          <p>First class: {plainDay(batch.starts_on)}</p>
+          {batch.nextAt ? <p>Next class: {batch.nextName && <b>{batch.nextName}, </b>}{dayOf(batch.nextAt)}, {timeOf(batch.nextAt)}</p> : <p>First class: {plainDay(batch.starts_on)}</p>}
           {batch.note && <p className="prose">{batch.note}</p>}
           <Enter batch={batch} courseId={courseId} onChange={onChange} />
           <Exercises url={batch.lms_url} />

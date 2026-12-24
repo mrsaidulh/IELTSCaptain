@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, day, money, plainDay, useApi } from '../api.js';
 import { attendedText, MyAttendance, Register } from '../Attendance.jsx';
+import { ClassPlan } from '../ClassPlan.jsx';
 import { CopyCourses } from '../CopyCourses.jsx';
 import { courseDraft } from '../courseDraft.js';
 import { useUser } from '../user.js';
@@ -19,7 +20,7 @@ const FORMS = {
       ['intro_video', 'Intro video link', 'text', 'YouTube or Vimeo. It replaces the image on the course page'],
       ['outcomes', 'What students will learn', 'area', 'One point on each line'],
       ['includes', 'What the course includes', 'area', 'One point on each line'],
-      ['syllabus', 'Class plan', 'area', 'First line: the week or topic. Next lines: what you teach. Leave an empty line before the next one'],
+      ['syllabus', 'Class plan', 'area', 'Shown only when the course has no topics. First line: the week or topic. Next lines: what you teach. Leave an empty line before the next one'],
       ['requirements', 'What students need', 'area', 'One point on each line'],
       ['description', 'Full description', 'area'],
       ['audience', 'Who the course is for', 'area', 'One point on each line'],
@@ -46,6 +47,11 @@ const FORMS = {
     fields: [['title', 'Title'], ['position', 'Order in the list', 'number'],
       ['video_url', 'Video link', 'text', 'YouTube (unlisted) or Vimeo link'],
       ['content', 'Text', 'area'], ['is_preview', 'Free to read before joining', 'checkbox']],
+  },
+  topics: {
+    one: 'topic', title: (r) => `${r.position}. ${r.title}`, sub: (r) => `${r.classes} live ${r.classes === 1 ? 'class' : 'classes'}`,
+    fields: [['title', 'Topic', 'text', 'For example: True, False, Not Given'], ['classes', 'Number of live classes', 'number', 'How many classes you need to teach it'],
+      ['position', 'Order in the course', 'number'], ['about', 'Short text', 'text', 'Shown on the course page. You can leave it empty']],
   },
   offers: {
     one: 'offer', title: (r) => r.title,
@@ -116,7 +122,7 @@ function Editor({ table, row, extra, onClose }) {
           )}
         </label>
       ) : (
-        <Field key={key} label={label} name={key} hint={hint} defaultValue={type === 'datetime-local' && row[key] ? toBd(row[key]) : row[key] ?? ''}
+        <Field key={key} label={label} name={key} hint={hint} defaultValue={type === 'datetime-local' && row[key] ? toBd(row[key]) : row[key] ?? (key === 'classes' ? 1 : '')}
           {...(type === 'area' ? { area: true } : { type })}
           {...(type === 'number' ? { min: 0, step: key === 'rating' ? 0.1 : 1 } : {})}
           required={key === fields[0][0] || key === 'price' || key === 'ends_at' || key === 'starts_on' || key === 'class_time' || key === 'class_minutes' || key === 'meaning'} />
@@ -147,9 +153,10 @@ function ClassList({ id, onClose }) {
   if (error) return <>{back}<Problem error={error} /></>;
   if (!data) return <Loading />;
   const { batch: b, zoom, students, others } = data;
-  const addStudent = (e) => {
+  const addStudent = async (e) => {
     e.preventDefault();
-    run(`/admin/orders/${e.target.elements.order.value}/batch`, 'PUT', { batch_id: b.id });
+    const order = e.target.elements.order.value;
+    if (await mayMove(order, b.id)) run(`/admin/orders/${order}/batch`, 'PUT', { batch_id: b.id });
   };
   return (
     <>
@@ -206,10 +213,12 @@ function ClassList({ id, onClose }) {
 function Manager({ table, course }) {
   const { data, error, reload } = useApi(`/admin/${table}${course ? `?course_id=${course.id}` : ''}`);
   const [row, setRow] = useState(null);
-  const [inside, setInside] = useState(null); // { of: course, table: 'batches' or 'lessons' }
+  const [inside, setInside] = useState(null); // { of: course, table: 'batches', 'topics' or 'lessons' }
   const [problem, setProblem] = useState('');
   const [listed, setListed] = useState(null); // the batch whose students are shown
   const [register, setRegister] = useState(null); // the batch whose attendance is shown
+  const [planned, setPlanned] = useState(null); // the batch whose class list is shown
+  if (planned) return <ClassPlan id={planned} LinkBox={LinkBox} onClose={() => { setPlanned(null); reload(); }} />;
   const { one, title, sub, link } = FORMS[table];
   if (register) return <Register id={register} onClose={() => setRegister(null)} />;
   if (listed) return <ClassList id={listed} onClose={() => { setListed(null); reload(); }} />;
@@ -217,7 +226,8 @@ function Manager({ table, course }) {
     return (
       <>
         <button type="button" className="btn line" onClick={() => setInside(null)}>Back to courses</button>
-        <h2>{inside.of.title}: {inside.table === 'lessons' ? 'class materials' : 'batches'}</h2>
+        <h2>{inside.of.title}: {inside.table === 'lessons' ? 'class materials' : inside.table}</h2>
+        {inside.table === 'topics' && <p>What you teach in the live classes, in order. All batches of this course use the same topics. When you are done, go to Batches, press Classes and make the class list.</p>}
         {inside.table === 'lessons' && <p>Extra notes or videos for your students. Visitors see the titles, so delete the ones you do not use.</p>}
         <Manager table={inside.table} course={inside.of} />
       </>
@@ -244,11 +254,13 @@ function Manager({ table, course }) {
           <li key={r.id}>
             <div><b>{title(r)}</b><small>{sub(r)}</small></div>
             {link && <a href={link(r)} target="_blank" rel="noreferrer">Open page</a>}
+            {table === 'batches' && <button type="button" onClick={() => setPlanned(r.id)}>Classes</button>}
             {table === 'batches' && <button type="button" onClick={() => setListed(r.id)}>Students</button>}
             {table === 'batches' && <button type="button" onClick={() => setRegister(r.id)}>Attendance</button>}
             {table === 'courses' && (
               <>
                 <a href={`/courses/${r.slug}`} target="_blank" rel="noreferrer">Open page</a>
+                <button type="button" onClick={() => setInside({ of: r, table: 'topics' })}>Topics</button>
                 <button type="button" onClick={() => setInside({ of: r, table: 'batches' })}>Batches</button>
                 <button type="button" onClick={() => setInside({ of: r, table: 'lessons' })}>Materials</button>
               </>
@@ -332,11 +344,19 @@ const Payment = ({ o }) => (
   </>
 );
 
+/** Before a student moves: says which topics the new batch had already, and asks. */
+async function mayMove(order, batch) {
+  try {
+    const { warning } = await api(`/admin/orders/${order}/move/${batch}`);
+    return !warning || window.confirm(`${warning}\n\nMove the student anyway?`);
+  } catch { return true; } // the move itself says what is wrong
+}
+
 /** Chooses the batch of one order. Shown only when the course has batches. */
 function BatchPick({ order, course, value, name, batches, onMove }) {
   const list = batches.filter((b) => b.course_id === course);
   return list.length > 0 && (
-    <select className="batch-pick" aria-label={`Batch for ${name}`} value={value} onChange={(e) => onMove(order, Number(e.target.value))}>
+    <select className="batch-pick" aria-label={`Batch for ${name}`} value={value} onChange={async (e) => { const to = Number(e.target.value); if (await mayMove(order, to)) onMove(order, to); }}>
       <option value="0">No batch yet</option>
       {list.map((b) => <option key={b.id} value={b.id}>{b.name}{b.schedule && `: ${b.schedule}`}</option>)}
     </select>
@@ -617,9 +637,10 @@ function LinkBox({ batch, onSaved }) {
 function Batches() {
   const { data, error, reload } = useApi('/admin/timetable');
   const courses = useApi('/admin/courses').data || [];
-  const [view, setView] = useState(null); // { list }, { register } or { edit, course }
+  const [view, setView] = useState(null); // { plan }, { list }, { register } or { edit, course }
   const [course, setCourse] = useState('');
   const close = () => { setView(null); reload(); };
+  if (view?.plan) return <ClassPlan id={view.plan} LinkBox={LinkBox} onClose={close} />;
   if (view?.list) return <ClassList id={view.list} onClose={close} />;
   if (view?.register) return <Register id={view.register} onClose={close} />;
   if (view?.edit) return <Editor table="batches" row={view.edit} extra={{ course_id: view.course }} onClose={close} />;
@@ -645,15 +666,16 @@ function Batches() {
           <li key={b.id}>
             <div className="batch-top">
               <div>
-                <h3>{b.name} {b.over ? <span className="badge">Finished</span> : b.open && b.join_url ? <span className="badge approved">Join button is open</span> : !b.join_url && <span className="badge rejected">No Zoom link</span>}</h3>
+                <h3>{b.name} {b.over ? <span className="badge">Finished</span> : b.open && b.hasLink ? <span className="badge approved">Join button is open</span> : !b.hasLink && <span className="badge rejected">No Zoom link</span>}</h3>
                 <p>{b.course}</p>
               </div>
-              <p><b>{b.schedule || 'No class time'}</b>{!b.over && b.nextAt && <small>Next class: {clock(b.nextAt)}</small>}</p>
+              <p><b>{b.schedule || 'No class time'}</b>{!b.over && b.nextAt && <small>Next class: {clock(b.nextAt)}{b.nextName && `, ${b.nextName}`}</small>}{!b.over && !b.classes && <small>No class list yet. It repeats every week.</small>}</p>
               <p><b>{b.students}{b.seats > 0 && ` of ${b.seats}`} students</b>{b.seats > 0 && b.students > b.seats && <small className="bad">More than the seats</small>}</p>
             </div>
             {b.clashes.length > 0 && <p className="note bad">Same class time as {b.clashes.join(', ')}. One Zoom user can usually run only one meeting at a time.</p>}
             {!b.over && <LinkBox batch={b} onSaved={reload} />}
             <div className="row-actions">
+              <button type="button" onClick={() => setView({ plan: b.id })}>Classes</button>
               <button type="button" onClick={() => setView({ list: b.id })}>Students</button>
               <button type="button" onClick={() => setView({ register: b.id })}>Attendance</button>
               <button type="button" onClick={() => setView({ edit: b, course: b.course_id })}>Edit days and time</button>

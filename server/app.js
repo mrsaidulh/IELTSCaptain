@@ -10,7 +10,8 @@ import jwt from 'jsonwebtoken';
 import { createCrmSync } from './crmSync.js';
 import { createActivity, visitorIp } from './activity.js';
 import { createAttendance, MARKS } from './attendance.js';
-import { clash, classState, daysText, isOver, scheduleText, timeText } from './classTime.js';
+import { clash, classState, currentClass, daysText, isOver, linkOf, scheduleText, timeText } from './classTime.js';
+import { createPlan, forStudent, topicsOf, withPlan } from './plan.js';
 import { createDevices, deviceName } from './devices.js';
 import { createPasswordReset } from './passwordReset.js';
 import { createZoom, meetingId } from './zoom.js';
@@ -202,27 +203,27 @@ export function createApp(db, env) {
   };
 
   // ---- Live classes: only for students of the batch, on their one device ----
-  const batchOf = (user, courseId) => db.get(`SELECT b.* FROM orders o JOIN batches b ON b.id = o.batch_id
-    WHERE o.user_id = ? AND o.course_id = ? AND o.status = 'approved' ORDER BY o.id DESC`, [user.id, courseId]);
+  const batchOf = async (user, courseId) => (await withPlan(db, (await db.all(`SELECT b.* FROM orders o JOIN batches b ON b.id = o.batch_id
+    WHERE o.user_id = ? AND o.course_id = ? AND o.status = 'approved' ORDER BY o.id DESC`, [user.id, courseId])).slice(0, 1)))[0];
   // The page never gets the live link itself, only whether there is one.
   const myBatch = async (req, courseId) => {
     const b = req.user && await batchOf(req.user, courseId);
     if (!b) return null;
-    const { name, starts_on, schedule, note, lms_url } = b;
-    return { name, starts_on, schedule, days: daysText(b), time: timeText(b), note, lms_url, hasLink: !!b.join_url, ...classState(b), ...await devices.state(req) };
+    const { id, name, starts_on, schedule, note, lms_url } = b;
+    return { id, classes: forStudent(b), nextName: currentClass(b)?.name || '', name, starts_on, schedule, days: daysText(b), time: timeText(b), note, lms_url, hasLink: !!linkOf(b), ...classState(b), ...await devices.state(req) };
   };
   const logJoin = (req, b, allowed) => db.run('INSERT INTO class_joins (user_id, batch_id, device, ip, allowed, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     [req.user.id, b.id, deviceName(req.headers['user-agent']), visitorIp(req), allowed ? 1 : 0, Date.now()]);
   app.post('/api/class/join', needUser, limit(60), async (req, res) => {
     const b = await batchOf(req.user, Number(req.body.course_id) || 0);
     if (!b) fail(403, 'This class is only for students of the batch.');
-    if (!b.join_url) fail(409, 'The class link is not ready yet. Please contact us.');
     if (!classState(b).open) fail(409, 'The class is not open yet.');
+    let url = linkOf(b);
+    if (!url) fail(409, 'The class link is not ready yet. Please contact us.');
     const allowed = await devices.allow(req, res);
     await logJoin(req, b, allowed);
     if (!allowed) fail(423, 'This is not your class device.');
-    const meeting = zoom.connected && meetingId(b.join_url);
-    let url = b.join_url;
+    const meeting = zoom.connected && meetingId(url);
     if (meeting) {
       try { url = await zoom.linkFor(req.user, meeting); } catch (e) {
         // Not the shared link instead: that would let anyone in whenever Zoom has a problem.
@@ -257,6 +258,7 @@ export function createApp(db, env) {
       ...course,
       owned,
       orderStatus: order?.status || null,
+      topics: await topicsOf(db, course.id),
       batches: await openBatches(course.id),
       myBatch: await myBatch(req, course.id),
       // Paid material never leaves the server unless this person may see it.
@@ -364,7 +366,10 @@ export function createApp(db, env) {
           WHERE l.course_id = c.id AND p.user_id = o.user_id) AS done
       FROM orders o JOIN courses c ON c.id = o.course_id LEFT JOIN batches b ON b.id = o.batch_id
       WHERE o.user_id = ? ORDER BY o.id DESC`, [who.user.id]);
-    for (const o of orders) o.batch = o.status === 'approved' ? await myBatch(who, o.course_id) : null;
+    for (const o of orders.filter((x) => x.status === 'approved')) {
+      o.batch = await myBatch(who, o.course_id);
+      o.topics = await topicsOf(db, o.course_id);
+    }
     return orders;
   };
   app.get('/api/my/orders', needUser, async (req, res) => res.json(await ordersOf(req)));
@@ -504,7 +509,7 @@ export function createApp(db, env) {
   const checkLink = async (id, url) => {
     if (!url) return;
     const same = (x) => x.join_url === url || (meetingId(url) && meetingId(x.join_url) === meetingId(url));
-    const other = (await db.all("SELECT * FROM batches WHERE id <> ? AND join_url <> ''", [id])).find((x) => !isOver(x) && same(x));
+    const other = (await withPlan(db, await db.all('SELECT * FROM batches WHERE id <> ?', [id]))).find((x) => !isOver(x) && [x, ...x.classes].some(same));
     if (other) fail(409, `${other.name} already uses this class link. Schedule a separate Zoom meeting for each batch.`);
   };
   // Students of the batch lose their personal links to a meeting it no longer uses.
@@ -512,16 +517,21 @@ export function createApp(db, env) {
     if (!zoom.connected) return;
     for (const { user_id } of await db.all("SELECT DISTINCT user_id FROM orders WHERE batch_id = ? AND status = 'approved'", [id])) await zoom.tidy(user_id);
   };
+  const plan = createPlan(db, { checkLink });
+  /** Turns on registration in a new meeting at once, so it is ready for personal links. Says what is wrong, or ''. */
+  const readyLink = async (url) => (!zoom.connected || !url ? '' : !meetingId(url) ? 'This is not a Zoom meeting link, so students cannot get personal links.'
+    : zoom.prepare(url).catch((e) => e.message));
   // All batches on one page
   admin.get('/timetable', async (req, res) => {
-    const rows = await db.all(`SELECT b.*, c.title AS course,
+    const rows = await withPlan(db, await db.all(`SELECT b.*, c.title AS course,
         (SELECT COUNT(DISTINCT o.user_id) FROM orders o WHERE o.batch_id = b.id AND o.status = 'approved') AS students
-      FROM batches b JOIN courses c ON c.id = b.course_id ORDER BY b.name, b.id`);
+      FROM batches b JOIN courses c ON c.id = b.course_id ORDER BY b.name, b.id`));
     const running = rows.filter((b) => !isOver(b));
     res.json({
       zoom: zoom.connected,
       batches: rows.map((b) => ({
-        ...b, ...classState(b), over: isOver(b),
+        ...b, ...classState(b), over: isOver(b), hasLink: !!linkOf(b), nextName: currentClass(b)?.name || '',
+        classes: b.classes.filter((c) => !c.cancelled).length,
         clashes: isOver(b) ? [] : running.filter((x) => x.id !== b.id && clash(b, x)).map((x) => x.name),
       })),
     });
@@ -533,11 +543,39 @@ export function createApp(db, env) {
     await checkLink(b.id, url);
     await db.run('UPDATE batches SET join_url = ? WHERE id = ?', [url, b.id]);
     linkChanged(b.id).catch((e) => console.error('Zoom:', e.message));
-    // Registration is turned on at once, so a new link is ready for personal links.
-    const problem = zoom.connected && url ? (meetingId(url) ? await zoom.prepare(url).catch((e) => e.message) : 'This is not a Zoom meeting link, so students cannot get personal links.') : '';
-    res.json({ ok: true, problem });
+    res.json({ ok: true, problem: await readyLink(url) });
   });
-  const findBatch = async (req) => await db.get('SELECT * FROM batches WHERE id = ?', [Number(req.params.id) || 0]) || fail(404, 'Batch not found.');
+  const findBatch = (req) => plan.load(Number(req.params.id) || 0);
+
+  // The class list of a batch. Classes that are over get their marks before anything moves.
+  admin.get('/batches/:id/plan', async (req, res) => {
+    const b = await findBatch(req);
+    const topics = await topicsOf(db, b.course_id);
+    const seen = forStudent(b);
+    res.json({ batch: b, topics, differs: plan.differs(b, topics), classes: b.classes.map((c, i) => ({ ...c, over: seen[i].over, open: seen[i].open })) });
+  });
+  admin.post('/batches/:id/plan', async (req, res) => {
+    const b = await findBatch(req);
+    await attendance.update();
+    await plan.build(b.id);
+    res.json({ ok: true });
+  });
+  const saved = async (res, { batch, url }) => {
+    linkChanged(batch).catch((e) => console.error('Zoom:', e.message));
+    res.json({ ok: true, problem: await readyLink(url) });
+  };
+  admin.post('/batches/:id/planned', async (req, res) => { const b = await findBatch(req); await attendance.update(); await saved(res, await plan.add(b.id, req.body)); });
+  admin.put('/planned/:id', async (req, res) => { await attendance.update(); await saved(res, await plan.change(Number(req.params.id) || 0, req.body)); });
+  admin.put('/planned/:id/cancel', async (req, res) => {
+    await attendance.update();
+    await plan.cancel(Number(req.params.id) || 0, { cancelled: !!req.body.cancelled, shift: !!req.body.shift });
+    res.json({ ok: true });
+  });
+  // What the student would miss in another batch, to ask before moving them
+  admin.get('/orders/:id/move/:batch', async (req, res) => {
+    const order = await db.get('SELECT user_id FROM orders WHERE id = ?', [Number(req.params.id) || 0]) || fail(404, 'Order not found.');
+    res.json({ warning: Number(req.params.batch) ? await plan.moveWarning(order.user_id, Number(req.params.batch)) : '' });
+  });
   admin.get('/batches/:id/class', async (req, res) => {
     const b = await findBatch(req);
     res.json({
@@ -626,7 +664,7 @@ export function createApp(db, env) {
     };
     admin.get(`/${table}`, async (req, res) => {
       const course = Number(req.query.course_id) || 0;
-      if (table === 'lessons') res.json(await db.all('SELECT * FROM lessons WHERE course_id = ? ORDER BY position, id', [course]));
+      if (table === 'lessons' || table === 'topics') res.json(await db.all(`SELECT * FROM ${table} WHERE course_id = ? ORDER BY position, id`, [course]));
       else if (table === 'batches') res.json(await db.all(`SELECT * FROM batches ${course ? 'WHERE course_id = ?' : ''} ORDER BY starts_on DESC, id DESC`, course ? [course] : []));
       else res.json(await db.all(`SELECT * FROM ${table} ORDER BY id DESC`));
     });
@@ -645,15 +683,22 @@ export function createApp(db, env) {
         await checkLink(id, values[cols.indexOf('join_url')]);
         await attendance.update(); // classes that are over keep the old times
       }
+      const before = table === 'batches' && await db.get('SELECT * FROM batches WHERE id = ?', [id]);
       await save(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...values, id]);
       await describe(id, values);
-      if (table === 'batches') linkChanged(id).catch((e) => console.error('Zoom:', e.message));
+      if (table === 'batches') {
+        // The coming classes on the list follow the new days and time.
+        const moved = ['starts_on', 'class_days', 'class_time', 'class_minutes'].some((c) => before && before[c] !== values[cols.indexOf(c)]);
+        if (moved && await db.get('SELECT id FROM planned_classes WHERE batch_id = ? AND topic_id > 0', [id])) await plan.build(id);
+        linkChanged(id).catch((e) => console.error('Zoom:', e.message));
+      }
       res.json({ ok: true });
     });
     admin.delete(`/${table}/:id`, async (req, res) => {
       if (table === 'batches' && await db.get('SELECT id FROM orders WHERE batch_id = ?', [Number(req.params.id) || 0])) {
         fail(409, 'Students are in this batch. Close it for joining instead of deleting it.');
       }
+      if (table === 'topics') await plan.dropTopic(Number(req.params.id) || 0);
       try {
         await db.run(`DELETE FROM ${table} WHERE id = ?`, [Number(req.params.id) || 0]);
       } catch (e) {

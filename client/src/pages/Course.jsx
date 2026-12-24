@@ -44,6 +44,16 @@ const List = ({ title, text }) => {
   return items.length > 0 && <section><h2>{title}</h2><ul className="bullets">{items.map((t) => <li key={t}>{t}</li>)}</ul></section>;
 };
 
+/** What the live classes teach, from the topics in admin */
+const Topics = ({ topics }) => (
+  <section>
+    <h2>Topics in the live classes</h2>
+    <ol className="topics">
+      {topics.map((t) => <li key={t.id}><span><b>{t.title}</b>{t.about && <small>{t.about}</small>}</span><span>{t.classes} {t.classes === 1 ? 'class' : 'classes'}</span></li>)}
+    </ol>
+  </section>
+);
+
 function Plan({ text }) {
   const parts = blocks(text);
   const [all, setAll] = useState(false);
@@ -181,7 +191,7 @@ export default function Course() {
         {student && <MyClass batch={c.myBatch} courseId={c.id} onChange={reload} />}
         <Materials lessons={c.lessons} owned={c.owned} onChange={reload} />
         {outcomes.length > 0 && <section className="cp-learn"><h2>What you will learn</h2><Ticks items={outcomes} /></section>}
-        <Plan text={c.syllabus} />
+        {c.topics.length > 0 ? <Topics topics={c.topics} /> : <Plan text={c.syllabus} />}
         <List title="What you need" text={c.requirements} />
         {c.description && <section><h2>About this course</h2><p className="prose">{c.description}</p></section>}
         <List title="Who this course is for" text={c.audience} />

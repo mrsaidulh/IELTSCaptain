@@ -614,3 +614,18 @@ p.batch-card { margin: 10px 0 18px; }
 .copy-file input { display: block; width: 100%; margin-top: 6px; }
 .copy-plan { margin: 16px 0; }
 .copy-plan li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.plan-actions { margin: 16px 0; }
+.class-list .past b, .my-classes .past b { text-decoration: line-through; }
+.class-list .past, .class-list .over { opacity: .75; }
+.rows .cancel-class { flex: 1 1 100%; margin: 0; }
+.my-classes { margin: 0 0 14px; padding: 0; list-style: none; }
+.my-classes li, .topics li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.my-classes b, .topics b, .class-marks b { font-weight: 500; color: var(--ink); }
+.my-classes small, .topics small { display: block; }
+.my-classes .badge, .topics li > span:last-child { flex: none; }
+.my-classes .btn { flex: none; min-height: 40px; padding: 6px 18px; font-size: 15px; }
+.more-classes { margin-bottom: 14px; }
+.more-classes summary { padding: 8px 0; color: var(--navy); font-weight: 500; cursor: pointer; }
+.dash .my-class .topic-now { font-size: 18px; font-weight: 500; }
+.topics { margin: 0; padding: 0; list-style: none; }
+.next-class { scroll-margin-top: 130px; }

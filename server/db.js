@@ -88,6 +88,16 @@ const schema = (id, suffix) => [
   `CREATE TABLE IF NOT EXISTS zoom_links (
     user_id INT NOT NULL, meeting_id VARCHAR(20) NOT NULL, registrant_id VARCHAR(60) NOT NULL, join_url VARCHAR(1000) NOT NULL,
     PRIMARY KEY (user_id, meeting_id), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  // What a course teaches in its live classes, and in how many classes
+  `CREATE TABLE IF NOT EXISTS topics (
+    id ${id}, course_id INT NOT NULL, title VARCHAR(190) NOT NULL, classes INT NOT NULL DEFAULT 1,
+    position INT NOT NULL DEFAULT 0, about VARCHAR(500) NOT NULL DEFAULT '',
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE)`,
+  // The dated classes of each batch. topic_id is 0 for an extra class, and an empty join_url means the link of the batch.
+  `CREATE TABLE IF NOT EXISTS planned_classes (
+    id ${id}, batch_id INT NOT NULL, topic_id INT NOT NULL DEFAULT 0, title VARCHAR(190) NOT NULL DEFAULT '',
+    starts_at BIGINT NOT NULL, minutes INT NOT NULL, join_url VARCHAR(500) NOT NULL DEFAULT '', cancelled INT NOT NULL DEFAULT 0,
+    FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE)`,
   // The courses someone started to join, paid or not
   `CREATE TABLE IF NOT EXISTS course_interests (
     user_id INT NOT NULL, course_id INT NOT NULL, batch_id INT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL,
@@ -115,6 +125,9 @@ const schema = (id, suffix) => [
 
 // Columns added after the first version. Databases made before that get them at the next start.
 const ADDED = [
+  // Which class of the list it was
+  ['class_sessions', 'title', "VARCHAR(190) NOT NULL DEFAULT ''"],
+  ['class_sessions', 'topic_id', 'INT NOT NULL DEFAULT 0'],
   // Attendance is done up to here, and when an extra class was opened by hand
   ['batches', 'marked_to', 'BIGINT NOT NULL DEFAULT 0'],
   ['batches', 'extra_from', 'BIGINT NOT NULL DEFAULT 0'],

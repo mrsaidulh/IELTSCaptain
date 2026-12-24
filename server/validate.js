@@ -45,6 +45,7 @@ export const EDITABLE = {
     ['seats', 'int'], ['join_url', 'url', 500], ['lms_url', 'url', 500], ['note', 'text', 500], ['published', 'bool']],
   lessons: [['course_id', 'int'], ['title', 'required', 190], ['position', 'int'], ['video_url', 'url', 500],
     ['content', 'text', 20000], ['is_preview', 'bool']],
+  topics: [['course_id', 'int'], ['title', 'required', 150], ['classes', 'count'], ['position', 'int'], ['about', 'text', 500]],
   offers: [['slug', 'slug'], ['title', 'required', 190], ['course_id', 'int'], ['price', 'price'], ['ends_at', 'time'],
     ['note', 'text', 500], ['published', 'bool']],
   posts: [['slug', 'slug'], ['title', 'required', 190], ['summary', 'text', 500], ['body', 'text', 20000],
@@ -70,6 +71,7 @@ export function readRow(table, body) {
     if (type === 'days') return /^[0-6](,[0-6])*$/.test(v) ? [...new Set(v.split(','))].join(',') : fail(400, 'Please choose the class days.');
     if (type === 'clock') return /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : fail(400, 'Please choose the time the class starts.');
     if (type === 'length') return Number.isInteger(Number(v)) && v >= 15 && v <= 600 ? Number(v) : fail(400, 'Please enter how long a class is, from 15 to 600 minutes.');
+    if (type === 'count') return Number.isInteger(Number(v)) && v >= 1 && v <= 60 ? Number(v) : fail(400, 'Please enter the number of classes, from 1 to 60.');
     if (type === 'lastday' && !v) return '';
     if (type === 'lastday' && v < body.starts_on) fail(400, 'The last class cannot be before the first one.');
     if (type === 'date' || type === 'lastday') {
