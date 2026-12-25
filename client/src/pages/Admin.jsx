@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, day, money, plainDay, useApi } from '../api.js';
+import { api, batchLabel, day, money, plainDay, useApi } from '../api.js';
 import { attendedText, MyAttendance, Register } from '../Attendance.jsx';
 import { ClassPlan } from '../ClassPlan.jsx';
 import { CopyCourses } from '../CopyCourses.jsx';
@@ -358,7 +358,7 @@ function BatchPick({ order, course, value, name, batches, onMove }) {
   return list.length > 0 && (
     <select className="batch-pick" aria-label={`Batch for ${name}`} value={value} onChange={async (e) => { const to = Number(e.target.value); if (await mayMove(order, to)) onMove(order, to); }}>
       <option value="0">No batch yet</option>
-      {list.map((b) => <option key={b.id} value={b.id}>{b.name}{b.schedule && `: ${b.schedule}`}</option>)}
+      {list.map((b) => <option key={b.id} value={b.id}>{batchLabel(b)}</option>)}
     </select>
   );
 }
@@ -443,7 +443,7 @@ function Enrol({ student, onClose }) {
         <label className="field"><span>Batch</span>
           <select key={course} name="batch_id" defaultValue="0">
             <option value="0">Choose later</option>
-            {open.map((b) => <option key={b.id} value={b.id}>{b.name}: {b.schedule}</option>)}
+            {open.map((b) => <option key={b.id} value={b.id}>{batchLabel(b)}</option>)}
           </select>
         </label>
       )}

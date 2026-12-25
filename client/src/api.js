@@ -40,3 +40,6 @@ export const day = (s) => new Date(`${s.replace(' ', 'T')}Z`)
 /** A date without a time, e.g. "2027-01-05" -> "Tue, 5 January 2027". */
 export const plainDay = (s) => new Date(`${s}T00:00:00Z`)
   .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** A batch as people choose it: "R11 [ Sat, Mon, Wed - 7:00 PM - 8:30 PM ]". The server keeps "Sat, Mon, Wed, 7:00 PM to 8:30 PM". */
+export const batchLabel = (b) => (b.schedule ? `${b.name} [ ${b.schedule.replace(/, (\d.*) to /, ' - $1 - ')} ]` : b.name);
