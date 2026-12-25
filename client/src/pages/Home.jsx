@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  FaArrowRight, FaBookOpen, FaChartColumn, FaCheck, FaClipboardCheck, FaCommentDots, FaGraduationCap, FaStar, FaTrophy, FaUsers,
+  FaArrowRight, FaBookOpen, FaCalendarDays, FaChartColumn, FaCheck, FaClipboardCheck, FaCommentDots, FaGraduationCap, FaStar, FaUsers, FaVideo,
 } from 'react-icons/fa6';
 import { MdVideoSettings } from 'react-icons/md';
 import { useApi } from '../api.js';
@@ -9,14 +9,14 @@ import { site, stats, testimonials } from '../site.js';
 import { WebinarStrip } from './Webinar.jsx';
 import { CourseCard, Dashes, Loading, Plane, Problem } from '../ui.jsx';
 
-const STAT_ICONS = [FaGraduationCap, FaUsers, FaBookOpen, FaTrophy, FaStar];
+const STAT_ICONS = [FaVideo, FaBookOpen, FaUsers, FaCalendarDays, FaGraduationCap];
 const POINTS = ['Expert-Led Online Classes', 'Comprehensive Skill-Based Preparation',
-  'Innovative LMS for Flexible Learning', 'Proven Track Record of Success'];
+  'Innovative LMS for Flexible Learning', 'Fixed Batches and Class Times'];
 const FEATURES = [
-  [MdVideoSettings, 'Video Lectures', 'Access high-quality recorded lectures anytime, anywhere, at your convenience.'],
-  [FaChartColumn, 'Progress Tracking', 'Monitor your learning journey with detailed progress reports and insights.'],
+  [MdVideoSettings, 'Live Classes', 'Join live online classes from anywhere and talk to your teacher.'],
+  [FaChartColumn, 'Progress Tracking', 'See your topics, coming classes and attendance in your dashboard.'],
   [FaClipboardCheck, 'Mock Tests', 'Practice real exam scenarios with timed mock tests to boost your confidence.'],
-  [FaCommentDots, 'Live Support', 'Get instant help and answers to your queries with our 24/7 live support.'],
+  [FaCommentDots, 'Ask Your Teacher', 'Ask your questions in class, or send us a message on WhatsApp.'],
 ];
 
 function Testimonials() {
@@ -91,7 +91,7 @@ export default function Home() {
         <div className="wrap">
           <img src="/images/about.webp" alt="A student taking an online class on a laptop" width="556" height="552" />
           <div>
-            <h2>Skill-Based Learning, Expert Guidance, Proven Results</h2>
+            <h2>Skill-Based Learning, Expert Guidance, Live Classes</h2>
             <Dashes />
             <p>At {site.name}, we are dedicated to empowering students to achieve their dream IELTS scores. Our expert instructors, skill-based learning approach, and flexible online classes provide a personalized and effective preparation experience. Join our growing community of successful learners and take the first step toward your goals today!</p>
             <ul className="points">{POINTS.map((p) => <li key={p}><i><FaCheck aria-hidden="true" /></i>{p}</li>)}</ul>
@@ -134,14 +134,14 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="say">
+      {testimonials.length > 0 && <section className="say">
         <div className="wrap">
           <h2 className="center">What Our Students Say</h2>
           <Dashes />
           <Testimonials />
         </div>
         <Plane side="left" style={{ top: 132 }} />
-      </section>
+      </section>}
     </>
   );
 }

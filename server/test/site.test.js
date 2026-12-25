@@ -5,6 +5,7 @@ import { openDb } from '../db.js';
 import { createApp } from '../app.js';
 import { seed } from '../seed.js';
 import { createSeo } from '../seo.js';
+import { fixSamples } from '../fixSamples.js';
 import { classState, scheduleText } from '../classTime.js';
 
 const env = {
@@ -980,4 +981,22 @@ test('Google gets the brand name, and a title and text for each page', async () 
   assert.ok(urls.includes('<loc>https://ieltscaptain.com/courses/seo-course</loc>'));
   assert.equal(/seo-hidden|admin|dashboard/.test(urls), false);
   assert.match(await (await fetch(`${at}/robots.txt`)).text(), /Sitemap: https:\/\/ieltscaptain\.com\/sitemap\.xml/);
+});
+
+test('the sample text and reviews can be replaced without touching the owner\'s own text', async () => {
+  const add = (slug, title, summary, rating, reviews) => db.run("INSERT INTO courses (slug, title, summary, description, price, rating, reviews) VALUES (?, ?, ?, 'My own text', 5, ?, ?)", [slug, title, summary, rating, reviews]);
+  const { id } = await add('fix-1', 'IELTS Writing  Preparation', 'IELTS Full Preparation is a comprehensive course designed to equip you with the skills.', 5, 89);
+  const { id: mine } = await add('fix-2', 'IELTS Reading Module', 'My own summary', 4.8, 12);
+  const intro = 'Welcome to the course. In this lesson you will learn how the course is organised and how to plan your weekly study time.';
+  for (const [course, title, content] of [[id, 'Course introduction', intro], [mine, 'Course introduction', 'My own welcome']]) await db.run('INSERT INTO lessons (course_id, title, content) VALUES (?, ?, ?)', [course, title, content]);
+  const get = async (c) => [await db.get('SELECT * FROM courses WHERE id = ?', [c]), (await db.all('SELECT id FROM lessons WHERE course_id = ?', [c])).length];
+  const before = [await get(id), await get(mine)];
+  assert.ok((await fixSamples(db)).some((r) => r.startsWith('IELTS Writing Preparation: new summary, rating, reviews; 1 sample')));
+  assert.deepEqual([await get(id), await get(mine)], before); // only showing changes nothing
+  await fixSamples(db, { apply: true });
+  const [course, lessons] = await get(id);
+  assert.match(course.summary, /^Learn IELTS Writing/);
+  assert.deepEqual([course.description, Number(course.rating), course.reviews, lessons], ['My own text', 0, 0, 0]);
+  assert.deepEqual(await get(mine), before[1]);
+  assert.deepEqual(await fixSamples(db), []);
 });

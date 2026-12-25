@@ -6,7 +6,7 @@ const COURSES = [
   ['basic-english-communication', 'Basic English Communication', 'Start from the basics and learn to speak, listen and write in everyday English.'],
   ['ielts-full-preparation-group-class', 'IELTS Full Preparation (Group Class)', 'Prepare for all four IELTS modules together with a group of motivated learners.'],
 ];
-const LESSONS = [
+export const LESSONS = [
   ['Course introduction', 'Welcome to the course. In this lesson you will learn how the course is organised and how to plan your weekly study time.', 1],
   ['Understanding the four IELTS modules', 'IELTS tests Listening, Reading, Writing and Speaking. Each module receives a band from 0 to 9, and the overall band is the average of the four.', 0],
   ['Reading: skimming and scanning', 'Skim a passage first for its main idea, then scan for names, dates and key terms when you answer the questions.', 0],

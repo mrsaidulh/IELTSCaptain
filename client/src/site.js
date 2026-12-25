@@ -18,20 +18,15 @@ export const site = {
   trustpilotUrl: '',
 };
 
+// Only facts you can prove. Student numbers and success rates belong here once you have counted them.
 export const stats = [
-  ['200+', 'Students Completed'],
-  ['450+', 'Active Students'],
-  ['4', 'Online Courses'],
-  ['90%', 'Success Rate'],
-  ['100%', 'Positive Feedback'],
+  ['100%', 'Live Online Classes'],
+  ['4', 'IELTS Skills Taught'],
+  ['25', 'Students per Batch'],
+  ['3', 'Classes Every Week'],
+  ['Free', 'IELTS Webinars'],
 ];
 
-// PLACEHOLDERS from the design: replace with real student reviews before going live.
-const sample = {
-  title: 'Achieved My Dream Band Score!',
-  text: `Thanks to ${site.name}, I scored a Band 8 in my first attempt! The instructors are incredibly knowledgeable, and the mock tests were just like the real exam. Highly recommend this course to anyone preparing for IELTS.`,
-  name: 'Ahad Mia',
-  role: 'UI UX Designer',
-  photo: '/images/student.webp',
-};
-export const testimonials = [sample, sample, sample, sample];
+// Real student reviews, with the student's permission. The section stays hidden while this list is empty.
+// { title: '', text: '', name: '', role: 'IELTS Band 7.5', photo: '/images/...' }
+export const testimonials = [];
