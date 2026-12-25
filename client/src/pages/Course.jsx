@@ -200,7 +200,9 @@ export default function Course() {
             <Head icon={FaChalkboardUser}>Your instructor</Head>
             <div className="cp-teacher">
               {c.teacher_photo && <img src={c.teacher_photo} alt={c.instructor} loading="lazy" />}
-              <div>{c.instructor && <h3>{c.instructor}</h3>}<p className="prose">{c.teacher_bio}</p></div>
+              {/* A short text goes on one line with the name */}
+              {c.instructor && lines(c.teacher_bio).length === 1 && c.teacher_bio.length <= 60 ? <h3>{c.instructor}, {c.teacher_bio}</h3>
+                : <div>{c.instructor && <h3>{c.instructor}</h3>}<p className="prose">{c.teacher_bio}</p></div>}
             </div>
           </section>
         )}
