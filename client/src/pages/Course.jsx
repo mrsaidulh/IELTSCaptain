@@ -2,7 +2,7 @@
 // Every section comes from Admin > Courses, and an empty one is not shown.
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FaCalendarDays, FaCheck, FaChevronDown, FaCirclePlay, FaClock, FaLock, FaUsers, FaVideo } from 'react-icons/fa6';
+import { FaBookOpen, FaBullseye, FaCalendarDays, FaChalkboardUser, FaCheck, FaChevronDown, FaCircleInfo, FaCirclePlay, FaCircleQuestion, FaClipboardCheck, FaClock, FaListOl, FaLock, FaUserCheck, FaUsers, FaVideo } from 'react-icons/fa6';
 import { api, money, plainDay, useApi } from '../api.js';
 import { BatchChoice } from '../BatchChoice.jsx';
 import { site } from '../site.js';
@@ -39,15 +39,18 @@ const Video = ({ src, title }) => (
 
 const Ticks = ({ items }) => <ul className="ticks">{items.map((t) => <li key={t}><FaCheck aria-hidden="true" /><span>{t}</span></li>)}</ul>;
 
-const List = ({ title, text }) => {
+/** The coloured title bar of a section */
+const Head = ({ icon: Icon, children }) => <h2 className="cp-head"><Icon aria-hidden="true" />{children}</h2>;
+
+const List = ({ icon, title, text }) => {
   const items = lines(text);
-  return items.length > 0 && <section><h2>{title}</h2><ul className="bullets">{items.map((t) => <li key={t}>{t}</li>)}</ul></section>;
+  return items.length > 0 && <section><Head icon={icon}>{title}</Head><ul className="bullets">{items.map((t) => <li key={t}>{t}</li>)}</ul></section>;
 };
 
 /** What the live classes teach, from the topics in admin */
 const Topics = ({ topics }) => (
   <section>
-    <h2>Topics in the live classes</h2>
+    <Head icon={FaListOl}>Topics in the live classes</Head>
     <ol className="topics">
       {topics.map((t) => <li key={t.id}><span><b>{t.title}</b>{t.about && <small>{t.about}</small>}</span><span>{t.classes} {t.classes === 1 ? 'class' : 'classes'}</span></li>)}
     </ol>
@@ -60,8 +63,8 @@ function Plan({ text }) {
   if (!parts.length) return null;
   return (
     <section>
+      <Head icon={FaListOl}>Class plan</Head>
       <div className="plan-head">
-        <h2>Class plan</h2>
         <button type="button" className="as-link" onClick={() => setAll(!all)}>{all ? 'Close all' : 'Open all'}</button>
       </div>
       <div className="plan" key={String(all)}>
@@ -94,7 +97,7 @@ function Materials({ lessons, owned, onChange }) {
   };
   return (
     <section>
-      <h2>Class materials</h2>
+      <Head icon={FaBookOpen}>Class materials</Head>
       <p>{owned ? `${lessons.filter((l) => l.done).length} of ${lessons.length} finished` : 'These open when you join the course.'}</p>
       <ol className="lesson-list">
         {lessons.map((l) => (
@@ -187,14 +190,14 @@ export default function Course() {
       <div className="cp-main">
         {student && <MyClass batch={c.myBatch} courseId={c.id} onChange={reload} />}
         <Materials lessons={c.lessons} owned={c.owned} onChange={reload} />
-        {outcomes.length > 0 && <section className="cp-learn"><h2>What you will learn</h2><Ticks items={outcomes} /></section>}
+        {outcomes.length > 0 && <section className="cp-learn"><Head icon={FaBullseye}>What you will learn</Head><Ticks items={outcomes} /></section>}
         {c.topics.length > 0 ? <Topics topics={c.topics} /> : <Plan text={c.syllabus} />}
-        <List title="What you need" text={c.requirements} />
-        {c.description && <section><h2>About this course</h2><p className="prose">{c.description}</p></section>}
-        <List title="Who this course is for" text={c.audience} />
+        <List icon={FaClipboardCheck} title="What you need" text={c.requirements} />
+        {c.description && <section><Head icon={FaCircleInfo}>About this course</Head><p className="prose">{c.description}</p></section>}
+        <List icon={FaUserCheck} title="Who this course is for" text={c.audience} />
         {c.teacher_bio && (
           <section>
-            <h2>Your instructor</h2>
+            <Head icon={FaChalkboardUser}>Your instructor</Head>
             <div className="cp-teacher">
               {c.teacher_photo && <img src={c.teacher_photo} alt={c.instructor} loading="lazy" />}
               <div>{c.instructor && <h3>{c.instructor}</h3>}<p className="prose">{c.teacher_bio}</p></div>
@@ -203,7 +206,7 @@ export default function Course() {
         )}
         {faq.length > 0 && (
           <section>
-            <h2>Common questions</h2>
+            <Head icon={FaCircleQuestion}>Common questions</Head>
             <div className="plan">
               {faq.map((q) => (
                 <details key={q.title}><summary><FaChevronDown aria-hidden="true" /><b>{q.title}</b></summary><p className="prose">{q.rest.join('\n')}</p></details>
