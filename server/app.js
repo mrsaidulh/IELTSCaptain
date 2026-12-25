@@ -199,7 +199,7 @@ export function createApp(db, env) {
     const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
     const rows = await db.all(`SELECT b.id, b.name, b.starts_on, b.schedule, b.seats,
         (SELECT COUNT(*) FROM orders o WHERE o.batch_id = b.id AND o.status IN ('pending', 'approved')) AS taken
-      FROM batches b WHERE b.course_id = ? AND b.published = 1 AND b.starts_on >= ? ORDER BY b.starts_on, b.id`, [courseId, today]);
+      FROM batches b WHERE b.course_id = ? AND b.published = 1 AND b.starts_on >= ? ORDER BY b.starts_on, b.class_time, b.id`, [courseId, today]);
     return rows.map(({ seats, taken, ...b }) => ({ ...b, seats_left: seats ? Math.max(0, seats - taken) : null }));
   };
 
