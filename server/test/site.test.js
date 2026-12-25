@@ -1002,6 +1002,65 @@ test('the sample text and reviews can be replaced without touching the owner\'s 
   assert.deepEqual(await fixSamples(db), []);
 });
 
+test('a locked course is shown but cannot be bought, and people who wait reach the CRM', async (t) => {
+  const boss = client();
+  await boss('POST', '/login', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+  const row = { title: 'Locked Course', price: 3456, published: true, coming_soon: true };
+  const { id } = (await boss('POST', '/admin/courses', row)).data;
+  await boss('POST', '/admin/lessons', { course_id: id, title: 'Free one', position: 1, content: 'secret-notes', is_preview: true });
+  await boss('POST', '/admin/batches', { course_id: id, name: 'L1', starts_on: '2099-01-05', class_days: '1', class_time: '20:00', class_minutes: 60, seats: 5, published: true });
+  await boss('POST', '/admin/offers', { title: 'Locked offer', slug: 'locked-offer', course_id: id, price: 100, ends_at: '2099-01-01T10:00', published: true });
+
+  const s = await student('locked@example.com');
+  const list = (await s('GET', '/courses')).data;
+  assert.deepEqual([list.at(-1).title, list.at(-1).price], ['Locked Course', null], 'locked ones come last, without a price');
+  const page = (await s('GET', '/courses/locked-course')).data;
+  assert.deepEqual([page.coming_soon, page.price, page.batches, page.lessons[0].locked], [1, null, [], true]);
+  assert.equal(/3456|secret-notes/.test(JSON.stringify([list, page])), false);
+  assert.equal((await s('GET', '/offers/locked-offer')).status, 404);
+  assert.equal((await s('POST', '/orders', pay(id, 'LOCKED001'))).status, 409);
+  assert.equal((await s('POST', '/orders', pay(id, 'LOCKED001', { offer: 'locked-offer' }))).status, 409);
+
+  // The waiting list, kept while the CRM is down and sent once
+  const got = [];
+  let up = false;
+  const crm = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; }).on('end', () => {
+      if (up && req.url === '/api/website/waiting') got.push(JSON.parse(body));
+      res.writeHead(up ? 200 : 502).end('{}');
+    });
+  }).listen(0);
+  await new Promise((r) => crm.once('listening', r));
+  const site = createApp(db, { ...env, CRM_SYNC_KEY: 'k'.repeat(40), CRM_SYNC_URL: `http://localhost:${crm.address().port}` }).listen(0);
+  await new Promise((r) => site.once('listening', r));
+  t.after(() => { site.close(); crm.close(); });
+  const wait = async (body, slug = 'locked-course') => (await fetch(`http://localhost:${site.address().port}/api/courses/${slug}/wait`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
+  const until = async (ok) => { for (let i = 0; i < 100; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 20)); } assert.fail('waited too long'); };
+  const waiting = async () => (await boss('GET', '/admin/waiting')).data.filter((w) => w.course_id === id);
+  assert.deepEqual([await wait({ name: 'No' }), await wait({ name: 'No', phone: 'abc' }), await wait({ name: 'No', phone: '01755000001' }, 'none')], [400, 400, 404]);
+  assert.equal(await wait({ name: 'Wait One', phone: '+880 1755-000001', ad: 'utm_source=facebook' }), 201);
+  assert.equal(await wait({ name: 'Wait One', phone: '01755000001' }), 201);
+  assert.deepEqual((await waiting()).map((w) => [w.name, w.phone, w.sent]), [['Wait One', '01755000001', 0]]);
+  assert.equal((await s('GET', '/admin/waiting')).status, 403);
+  up = true;
+  assert.equal(await wait({ name: 'Wait Two', phone: '01755000002' }), 201);
+  await until(async () => (await waiting()).every((w) => w.sent === 1));
+  assert.deepEqual(got.map((g) => [g.name, g.course, g.ad]), [['Wait One', 'Locked Course', 'utm_source=facebook'], ['Wait Two', 'Locked Course', '']]);
+
+  // One press opens it
+  assert.equal((await boss('PUT', `/admin/courses/${id}`, { ...row, slug: 'locked-course', coming_soon: false })).status, 200);
+  const open = (await s('GET', '/courses/locked-course')).data;
+  assert.deepEqual([open.price, open.batches.length, open.lessons[0].locked], [3456, 1, false]);
+  assert.equal(await wait({ name: 'Late', phone: '01755000003' }), 409);
+  const order = await s('POST', '/orders', pay(id, 'LOCKED001'));
+  assert.equal(order.status, 201);
+  await boss('PUT', `/admin/orders/${order.data.id}`, { status: 'approved' });
+  // Locked again: a student who paid keeps it
+  await boss('PUT', `/admin/courses/${id}`, { ...row, slug: 'locked-course' });
+  assert.deepEqual([(await s('GET', '/courses/locked-course')).data.owned, (await s('GET', '/courses/locked-course')).data.lessons[0].content], [true, 'secret-notes']);
+});
+
 test('all students can be replaced by test students, and courses and the admin stay', async () => {
   const count = async (sql) => Number((await db.get(`SELECT COUNT(*) AS n FROM ${sql}`)).n);
   const kept = async () => [await count('courses'), await count('batches'), await count('topics'), await count('posts'), await count("users WHERE role = 'admin'")];

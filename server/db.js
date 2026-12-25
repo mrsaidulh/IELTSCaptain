@@ -104,6 +104,11 @@ const schema = (id, suffix) => [
     PRIMARY KEY (user_id, course_id),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE)`,
+  // People who want to hear when a locked course opens. sent is 1 once the CRM has them.
+  `CREATE TABLE IF NOT EXISTS course_waiters (
+    id ${id}, course_id INT NOT NULL, name VARCHAR(120) NOT NULL, phone VARCHAR(30) NOT NULL,
+    ad VARCHAR(500) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, sent INT NOT NULL DEFAULT 0,
+    UNIQUE (course_id, phone), FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE)`,
   // Webinar prices. ends_at is in milliseconds.
   `CREATE TABLE IF NOT EXISTS offers (
     id ${id}, slug VARCHAR(190) NOT NULL UNIQUE, title VARCHAR(190) NOT NULL,
@@ -125,6 +130,8 @@ const schema = (id, suffix) => [
 
 // Columns added after the first version. Databases made before that get them at the next start.
 const ADDED = [
+  // Shown on the website with a lock: nobody can buy it yet
+  ['courses', 'coming_soon', 'INT NOT NULL DEFAULT 0'],
   // Which class of the list it was
   ['class_sessions', 'title', "VARCHAR(190) NOT NULL DEFAULT ''"],
   ['class_sessions', 'topic_id', 'INT NOT NULL DEFAULT 0'],

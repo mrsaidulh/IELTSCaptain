@@ -36,7 +36,7 @@ export function newPassword(body) {
 export const EDITABLE = {
   courses: [['slug', 'slug'], ['title', 'required', 190], ['category', 'text', 80], ['instructor', 'text', 120],
     ['modules', 'int'], ['summary', 'text', 500], ['description', 'text', 20000], ['price', 'int'],
-    ['image', 'url', 500], ['rating', 'rating'], ['reviews', 'int'], ['published', 'bool'],
+    ['image', 'url', 500], ['rating', 'rating'], ['reviews', 'int'], ['published', 'bool'], ['coming_soon', 'bool'],
     ['duration', 'text', 120], ['intro_video', 'url', 500], ['outcomes', 'text', 5000], ['includes', 'text', 5000],
     ['syllabus', 'text', 20000], ['requirements', 'text', 5000], ['audience', 'text', 5000],
     ['teacher_bio', 'text', 5000], ['teacher_photo', 'url', 500], ['faq', 'text', 20000]],

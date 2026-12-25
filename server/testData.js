@@ -25,7 +25,7 @@ export const STUDENTS = [
 ];
 // Children before parents
 const TABLES = ['attendance', 'class_sessions', 'class_joins', 'zoom_links', 'student_devices', 'device_codes', 'password_resets',
-  'course_interests', 'lesson_progress', 'sms_queue', 'crm_queue', 'messages', 'subscribers'];
+  'course_interests', 'course_waiters', 'lesson_progress', 'sms_queue', 'crm_queue', 'messages', 'subscribers'];
 const same = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const stamp = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 

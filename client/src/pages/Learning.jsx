@@ -3,11 +3,12 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { api, day, money, plainDay, useApi } from '../api.js';
 import { MyAttendance } from '../Attendance.jsx';
 import { BatchChoice } from '../BatchChoice.jsx';
+import { TellMe } from '../ComingSoon.jsx';
 import { useUser } from '../user.js';
 import { NextClass } from '../LiveClass.jsx';
 import { MyClasses } from '../MyClasses.jsx';
 import { AccountForm, ResetForm } from './Auth.jsx';
-import { CourseCard, Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
+import { CourseCard, Field, Loading, PageTitle, Problem, Result, Soon, useForm } from '../ui.jsx';
 
 const METHOD = { bkash: 'bKash', nagad: 'Nagad' };
 const PAYMENT = { pending: 'Checking', approved: 'Paid', rejected: 'Not found' };
@@ -46,6 +47,8 @@ export function Checkout() {
   return user ? <Payment key={user.id} /> : <Join />;
 }
 
+const NotOpen = ({ c }) => <><PageTitle>{c.title}</PageTitle><div className="panel narrow"><TellMe slug={c.slug} /></div></>;
+
 function Join() {
   const { o, course, batch: wanted, ready } = useJoining();
   const [has, setHas] = useState(false);
@@ -53,6 +56,7 @@ function Join() {
   if (course.error) return <Problem error={course.error} />;
   if (!ready) return <Loading />;
   const c = course.data;
+  if (c.coming_soon) return <NotOpen c={c} />;
   const batch = c.batches.find((b) => b.id === wanted);
   const pick = (yes) => { setHas(yes); setForgot(false); };
   return (
@@ -95,6 +99,8 @@ function Payment() {
   const error = course.error || methods.error;
   if (error) return <Problem error={error} />;
   if (!ready || !methods.data) return <Loading />;
+
+  if (c.coming_soon && !c.owned && !f.done && c.orderStatus !== 'pending') return <NotOpen c={c} />;
 
   let body;
   if (f.done || c.orderStatus === 'pending') {
@@ -179,6 +185,7 @@ function DashboardView({ user, data, attendance, onChange, onLogout, readOnly })
   // The class that comes first is on top.
   const classes = [...active].sort((a, b) => (b.batch?.open || 0) - (a.batch?.open || 0) || (a.batch?.nextAt || Infinity) - (b.batch?.nextAt || Infinity) || 0);
   const device = active.find((o) => o.batch)?.batch;
+  const soon = (useApi('/courses').data || []).filter((c) => c.coming_soon && !active.some((o) => o.course_id === c.id));
   return (
     <>
       <PageTitle sub={`Welcome, ${user.name}`}>My Dashboard</PageTitle>
@@ -201,6 +208,20 @@ function DashboardView({ user, data, attendance, onChange, onLogout, readOnly })
               </li>
             ))}
           </ul>
+          {soon.length > 0 && (
+            <>
+              <h2>Coming soon</h2>
+              <ul className="dash-courses">
+                {soon.map((c) => (
+                  <li key={c.id}>
+                    <img src={c.image || '/images/about.webp'} alt="" />
+                    <div><h3>{c.title}</h3><Soon /></div>
+                    {!readOnly && <Link to={`/courses/${c.slug}`} className="btn line">See this course</Link>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {attendance && (attendance.length > 0 || device) && <><h2>My attendance</h2><MyAttendance rows={attendance} /></>}
           <h2>My payments</h2>
           {!data.length ? <p>You have no payments yet.</p> : (

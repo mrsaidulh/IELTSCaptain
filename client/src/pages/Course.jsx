@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom';
 import { FaBookOpen, FaBullseye, FaCalendarDays, FaChalkboardUser, FaCheck, FaChevronDown, FaCircleInfo, FaCirclePlay, FaCircleQuestion, FaClipboardCheck, FaClock, FaListOl, FaLock, FaUserCheck, FaUsers, FaVideo } from 'react-icons/fa6';
 import { api, money, plainDay, useApi } from '../api.js';
 import { BatchChoice } from '../BatchChoice.jsx';
+import { TellMe } from '../ComingSoon.jsx';
 import { site } from '../site.js';
 import { useUser } from '../user.js';
 import { Loading, Problem, Rating } from '../ui.jsx';
@@ -153,7 +154,8 @@ export default function Course() {
   const batch = free.find((b) => b.id === picked) || free[0];
   const isAdmin = user?.role === 'admin';
   const student = c.owned && !isAdmin;
-  const canJoin = !student && c.orderStatus !== 'pending' && (batch || !c.batches.length);
+  const locked = !!c.coming_soon && !student;
+  const canJoin = !locked && !student && c.orderStatus !== 'pending' && (batch || !c.batches.length);
   const intro = embedUrl(c.intro_video);
   const outcomes = lines(c.outcomes);
   const includes = lines(c.includes);
@@ -180,8 +182,9 @@ export default function Course() {
         <div className="cp-card">
           {intro ? <Video src={intro} title={`About ${c.title}`} /> : c.image && <img src={c.image} alt="" />}
           <div>
-            {student ? <p><b>You are in this course.</b></p> : <Buy c={c} batch={batch} onPick={setPicked} />}
-            {isAdmin && <p className="note good">You see this as the admin. Visitors see a lock on the materials. Students who paid see the Join live class button at the top.</p>}
+            {student ? <p><b>You are in this course.</b></p> : locked ? <TellMe slug={c.slug} /> : <Buy c={c} batch={batch} onPick={setPicked} />}
+            {isAdmin && locked && <p className="note good">This course is locked. To take admissions, press Unlock in Admin, Courses.</p>}
+            {isAdmin && !locked && <p className="note good">You see this as the admin. Visitors see a lock on the materials. Students who paid see the Join live class button at the top.</p>}
             {includes.length > 0 && <><h2>This course includes</h2><Ticks items={includes} /></>}
           </div>
         </div>
@@ -218,6 +221,9 @@ export default function Course() {
         )}
       </div>
 
+      {locked && (
+        <div className="w-bar cp-bar"><b>Coming soon</b><a href="#tell-me" className="btn red">Tell me when it opens</a></div>
+      )}
       {canJoin && (
         <div className="w-bar cp-bar">
           <b>{money(c.price)}</b><Link to={joinUrl(c, batch)} className="btn red">{batch ? 'Join this batch' : 'Join this course'}</Link>

@@ -42,6 +42,15 @@ export function createCrmSync(db, env, crmUrl) {
     });
   }
 
+  /** People who want to hear when a locked course opens */
+  async function sendCourseWaiters() {
+    const list = await db.all('SELECT w.id, w.name, w.phone, w.ad, w.created_at, c.title FROM course_waiters w JOIN courses c ON c.id = w.course_id WHERE w.sent = 0 ORDER BY w.id');
+    for (const w of list) {
+      await post('/waiting', { name: w.name, phone: w.phone, ad: w.ad, course: w.title, createdAt: Number(w.created_at) });
+      await db.run('UPDATE course_waiters SET sent = 1 WHERE id = ?', [w.id]);
+    }
+  }
+
   async function sendWaiting() {
     const waiting = await db.all('SELECT user_id, MAX(id) AS last, MAX(ad) AS ad FROM crm_queue GROUP BY user_id ORDER BY last');
     let failed = '';
@@ -57,6 +66,7 @@ export function createCrmSync(db, env, crmUrl) {
         if (++inARow === 3) break; // the CRM is down, not one student's problem
       }
     }
+    try { await sendCourseWaiters(); } catch (e) { failed ||= e.cause?.code || e.message; }
     if (failed && failed !== problem) console.error('Could not update the CRM, trying again every minute:', failed);
     problem = failed;
   }

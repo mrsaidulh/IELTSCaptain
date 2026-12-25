@@ -105,7 +105,7 @@ section { position: relative; }
 .tag { align-self: start; padding: 3px 13px; background: var(--lavender); color: var(--navy); line-height: 25px; }
 .course-body h3 { margin: 7px 0 14px; font-size: 24px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .course-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
-.course-meta img { border-radius: 50%; }
+.course-meta img { border-radius: 50%; object-fit: cover; object-position: 50% 15%; }
 .modules { display: flex; align-items: center; gap: 8px; margin-left: 12px; padding: 4px 0 4px 17px; border-left: 1px solid #999; }
 .modules svg { font-size: 20px; color: var(--navy); }
 .course-body p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 22px; }
@@ -632,3 +632,13 @@ p.batch-card { margin: 10px 0 18px; }
 .dash .my-class .topic-now { font-size: 18px; font-weight: 500; }
 .topics { margin: 0; padding: 0; list-style: none; }
 .next-class { scroll-margin-top: 130px; }
+
+/* A course that is shown but not open yet */
+.soon { display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 999px; background: #fff3d6; color: #7a5200; font-size: 15px; font-weight: 500; white-space: nowrap; }
+.soon svg { flex: none; font-size: 13px; }
+.is-locked .course-img { filter: grayscale(0.7); opacity: 0.8; }
+.tell-me { scroll-margin-top: 110px; }
+.tell-me .soon { font-size: 18px; }
+.tell-me p { margin: 14px 0; }
+.cp-bar b, .cp-bar .btn { white-space: nowrap; }
+.cp-bar .btn[href="#tell-me"] { padding-inline: 18px; }

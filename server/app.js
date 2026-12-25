@@ -190,8 +190,11 @@ export function createApp(db, env) {
   app.post('/api/logout', (req, res) => res.clearCookie('session', cookie).json({ ok: true }));
 
   // ---- Public content ----
+  /** The price of a locked course is not decided yet, so it does not leave the server. */
+  const asShown = (c) => (c.coming_soon ? { ...c, price: null } : c);
+
   app.get('/api/courses', async (req, res) => {
-    res.json(await db.all('SELECT * FROM courses WHERE published = 1 ORDER BY id'));
+    res.json((await db.all('SELECT * FROM courses WHERE published = 1 ORDER BY coming_soon, id')).map(asShown));
   });
 
   // Batches people can still join: open, and not started yet in Bangladesh.
@@ -255,22 +258,41 @@ export function createApp(db, env) {
     const doneIds = new Set(done.map((d) => d.lesson_id));
     const order = req.user && await db.get(
       'SELECT status FROM orders WHERE user_id = ? AND course_id = ? ORDER BY id DESC', [req.user.id, course.id]);
+    // Students who already have it keep everything, also when the admin locks it again
+    const locked = !!course.coming_soon && !owned;
     res.json({
-      ...course,
+      ...(locked ? asShown(course) : course),
       owned,
       orderStatus: order?.status || null,
       topics: await topicsOf(db, course.id),
-      batches: await openBatches(course.id),
+      batches: course.coming_soon ? [] : await openBatches(course.id),
       myBatch: await myBatch(req, course.id),
       // Paid material never leaves the server unless this person may see it.
       lessons: lessons.map((l) => {
-        const open = owned || !!l.is_preview;
+        const open = owned || (!!l.is_preview && !locked);
         return {
           id: l.id, title: l.title, preview: !!l.is_preview, locked: !open, done: doneIds.has(l.id),
           ...(open && { video_url: l.video_url, content: l.content }),
         };
       }),
     });
+  });
+
+  // "Tell me when it opens", for a course that is still locked
+  app.post('/api/courses/:slug/wait', formLimit, async (req, res) => {
+    const course = await db.get('SELECT id, coming_soon FROM courses WHERE slug = ? AND published = 1', [req.params.slug]);
+    if (!course) fail(404, 'Course not found.');
+    if (!course.coming_soon) fail(409, 'This course is open now. Please open the page again to join.');
+    const name = text(req.body, 'name', { max: 120, label: 'Name' });
+    const tel = phone(req.body, 'phone', 'Phone number').replace(/\D/g, '').replace(/^(00)?880?(?=1\d{9}$)/, '0');
+    try {
+      await db.run('INSERT INTO course_waiters (course_id, name, phone, ad, created_at) VALUES (?, ?, ?, ?, ?)',
+        [course.id, name, tel, String(req.body.ad || '').slice(0, 500), Date.now()]);
+    } catch (e) {
+      if (!isDuplicate(e)) throw e; // already on the list
+    }
+    crmSync.flush();
+    res.status(201).json({ ok: true });
   });
 
   app.get('/api/posts', async (req, res) => {
@@ -304,7 +326,7 @@ export function createApp(db, env) {
   const GRACE = 30 * 60_000;
   const OFFERS = `SELECT o.slug, o.title, o.note, o.price, o.ends_at, o.course_id, c.slug AS c_slug, c.title AS c_title, c.price AS c_price,
       c.image, c.summary, c.modules, c.instructor, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons
-    FROM offers o JOIN courses c ON c.id = o.course_id WHERE o.published = 1 AND c.published = 1`;
+    FROM offers o JOIN courses c ON c.id = o.course_id WHERE o.published = 1 AND c.published = 1 AND c.coming_soon = 0`;
   const showOffer = (o) => ({
     slug: o.slug, title: o.title, note: o.note, price: o.price, ends_at: Number(o.ends_at), now: Date.now(),
     course: { slug: o.c_slug, title: o.c_title, price: o.c_price, image: o.image, summary: o.summary, modules: o.modules, instructor: o.instructor, lessons: Number(o.lessons) },
@@ -326,6 +348,7 @@ export function createApp(db, env) {
   app.post('/api/orders', needUser, formLimit, async (req, res) => {
     const course = await db.get('SELECT * FROM courses WHERE id = ? AND published = 1', [Number(req.body.course_id) || 0]);
     if (!course) fail(404, 'Course not found.');
+    if (course.coming_soon) fail(409, 'This course is not open yet. If you already sent the money, please contact us.');
     const method = String(req.body.method || '');
     if (!Object.hasOwn(methods, method) || !methods[method]) fail(400, 'Please choose a payment method.');
     const sender = phone(req.body, 'sender_number', 'Sender number');
@@ -503,6 +526,7 @@ export function createApp(db, env) {
     });
   });
   admin.get('/messages', async (req, res) => res.json(await db.all('SELECT * FROM messages ORDER BY id DESC')));
+  admin.get('/waiting', async (req, res) => res.json(await db.all('SELECT id, course_id, name, phone, created_at, sent FROM course_waiters ORDER BY id DESC')));
   admin.get('/subscribers', async (req, res) => res.json(await db.all('SELECT * FROM subscribers ORDER BY id DESC')));
 
   // Who is in a batch, with which device, and when they came

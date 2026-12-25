@@ -12,7 +12,7 @@ const toBd = (ms) => new Date(ms + 6 * 3600_000).toISOString().slice(0, 16);
 // [column, label, input type, hint]
 const FORMS = {
   courses: {
-    one: 'course', title: (r) => r.title, sub: (r) => `${money(r.price)}${r.published ? '' : ' · hidden'}`,
+    one: 'course', title: (r) => r.title, sub: (r) => `${money(r.price)} · ${r.published ? (r.coming_soon ? 'locked, coming soon' : 'open') : 'hidden'}`,
     fields: [['title', 'Title'], ['slug', 'Web address name', 'text', 'Leave empty to create it from the title'],
       ['category', 'Category'], ['price', 'Price (BDT)', 'number'],
       ['duration', 'Length of the course', 'text', 'For example: 12 weeks, 36 live classes'],
@@ -28,7 +28,7 @@ const FORMS = {
       ['teacher_photo', 'Instructor photo link', 'text', 'Starts with https:// or /images/'],
       ['faq', 'Common questions', 'area', 'First line: the question. Next lines: the answer. Leave an empty line before the next question'],
       ['modules', 'Number of modules', 'number', '0 hides it'], ['rating', 'Rating (0 to 5)', 'number'],
-      ['reviews', 'Number of reviews', 'number', '0 hides the rating. Only use real reviews'], ['published', 'Show on website', 'checkbox']],
+      ['reviews', 'Number of reviews', 'number', '0 hides the rating. Only use real reviews'], ['published', 'Admission', 'admission']],
   },
   batches: {
     one: 'batch', title: (r) => `${r.name}: ${plainDay(r.starts_on)}`,
@@ -88,6 +88,57 @@ function DaysField({ label, name, value }) {
   );
 }
 
+// One choice for two columns: is the course on the website, and can people buy it
+const ADMISSION = [['open', 'Open: students can buy it'], ['locked', 'Coming soon: shown with a lock, nobody can buy it'], ['hidden', 'Hidden: visitors do not see it']];
+function AdmissionField({ label, row }) {
+  const [now, setNow] = useState(!row.id ? 'hidden' : !row.published ? 'hidden' : row.coming_soon ? 'locked' : 'open');
+  return (
+    <label className="field"><span>{label}</span>
+      <select value={now} onChange={(e) => setNow(e.target.value)}>{ADMISSION.map(([id, text]) => <option key={id} value={id}>{text}</option>)}</select>
+      <input type="hidden" name="published" value={now === 'hidden' ? '' : '1'} />
+      <input type="hidden" name="coming_soon" value={now === 'locked' ? '1' : ''} />
+    </label>
+  );
+}
+
+/** Opens a locked course for admission with one press, or locks it again. */
+function LockButton({ c, onDone, onProblem }) {
+  const [busy, setBusy] = useState(false);
+  const press = async () => {
+    setBusy(true);
+    try {
+      if (c.coming_soon) {
+        if (!c.price) throw new Error(`Set the price of ${c.title} first: press Edit.`);
+        const today = toBd(Date.now()).slice(0, 10);
+        const free = (await api(`/admin/batches?course_id=${c.id}`)).filter((b) => b.published && b.starts_on >= today);
+        const about = free.length ? `Batches: ${free.map((b) => b.name).join(', ')}.` : 'It has NO open batch, so students would pay without a class time. Add a batch first.';
+        if (!window.confirm(`Open ${c.title} for admission at ${money(c.price)}? ${about}`)) return;
+      } else if (!window.confirm(`Lock ${c.title}? Nobody can buy it until you unlock it. Students who already have it keep it.`)) return;
+      await api(`/admin/courses/${c.id}`, 'PUT', { ...c, coming_soon: !c.coming_soon });
+      onProblem('');
+      onDone();
+    } catch (e) { onProblem(e.message); } finally { setBusy(false); }
+  };
+  return <button type="button" disabled={busy} onClick={press}>{c.coming_soon ? 'Unlock' : 'Lock'}</button>;
+}
+
+/** The people who pressed "Tell me when it opens" */
+function WaitingList({ course, people, onClose }) {
+  return (
+    <>
+      <button type="button" className="btn line" onClick={onClose}>Back to courses</button>
+      <h2>{course.title}: waiting list</h2>
+      <p>These people want to know when the course opens. They are in the CRM too, with the tag "Waiting: {course.title}".</p>
+      <div className="table-scroll">
+        <table>
+          <thead><tr><th>Name</th><th>Mobile number</th><th>Asked on</th><th>CRM</th></tr></thead>
+          <tbody>{people.map((p) => <tr key={p.id}><td><b>{p.name}</b></td><td>{p.phone}</td><td>{clock(Number(p.created_at))}</td><td>{p.sent ? 'Sent' : 'Not sent yet'}</td></tr>)}</tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 function Editor({ table, row, extra, onClose }) {
   const { one, fields } = FORMS[table];
   const courses = useApi(table === 'offers' ? '/admin/courses' : null);
@@ -112,7 +163,7 @@ function Editor({ table, row, extra, onClose }) {
       )}
       {fields.map(([key, label, type = 'text', hint]) => (type === 'checkbox' ? (
         <label key={key} className="check"><input type="checkbox" name={key} value="1" defaultChecked={row.id ? !!row[key] : key === 'published'} /> {label}</label>
-      ) : type === 'days' ? <DaysField key={key} label={label} name={key} value={row[key]} /> : type === 'course' ? (
+      ) : type === 'admission' ? <AdmissionField key={key} label={label} row={row} /> : type === 'days' ? <DaysField key={key} label={label} name={key} value={row[key]} /> : type === 'course' ? (
         <label key={key} className="field"><span>{label}</span>
           {courses.data && (
             <select name={key} required defaultValue={row[key] ?? ''}>
@@ -213,6 +264,8 @@ function ClassList({ id, onClose }) {
 function Manager({ table, course }) {
   const { data, error, reload } = useApi(`/admin/${table}${course ? `?course_id=${course.id}` : ''}`);
   const [row, setRow] = useState(null);
+  const waiting = useApi(table === 'courses' ? '/admin/waiting' : null).data || [];
+  const [waitFor, setWaitFor] = useState(null);
   const [inside, setInside] = useState(null); // { of: course, table: 'batches', 'topics' or 'lessons' }
   const [problem, setProblem] = useState('');
   const [listed, setListed] = useState(null); // the batch whose students are shown
@@ -220,6 +273,7 @@ function Manager({ table, course }) {
   const [planned, setPlanned] = useState(null); // the batch whose class list is shown
   if (planned) return <ClassPlan id={planned} LinkBox={LinkBox} onClose={() => { setPlanned(null); reload(); }} />;
   const { one, title, sub, link } = FORMS[table];
+  if (waitFor) return <WaitingList course={waitFor} people={waiting.filter((w) => w.course_id === waitFor.id)} onClose={() => setWaitFor(null)} />;
   if (register) return <Register id={register} onClose={() => setRegister(null)} />;
   if (listed) return <ClassList id={listed} onClose={() => { setListed(null); reload(); }} />;
   if (inside) {
@@ -260,6 +314,8 @@ function Manager({ table, course }) {
             {table === 'courses' && (
               <>
                 <a href={`/courses/${r.slug}`} target="_blank" rel="noreferrer">Open page</a>
+                {!!r.published && <LockButton c={r} onDone={reload} onProblem={setProblem} />}
+                {waiting.some((w) => w.course_id === r.id) && <button type="button" onClick={() => setWaitFor(r)}>Waiting ({waiting.filter((w) => w.course_id === r.id).length})</button>}
                 <button type="button" onClick={() => setInside({ of: r, table: 'topics' })}>Topics</button>
                 <button type="button" onClick={() => setInside({ of: r, table: 'batches' })}>Batches</button>
                 <button type="button" onClick={() => setInside({ of: r, table: 'lessons' })}>Materials</button>

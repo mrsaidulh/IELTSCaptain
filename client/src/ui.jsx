@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  FaBars, FaFacebookF, FaInstagram, FaLocationDot, FaPhone, FaEnvelopeOpenText, FaPlane, FaStar, FaUser, FaWhatsapp, FaXmark, FaYoutube,
+  FaBars, FaFacebookF, FaInstagram, FaLocationDot, FaPhone, FaEnvelopeOpenText, FaPlane, FaStar, FaUser, FaWhatsapp, FaXmark, FaYoutube, FaLock,
 } from 'react-icons/fa6';
 import { FiBook } from 'react-icons/fi';
 import { useUser } from './user.js';
@@ -185,21 +185,23 @@ export const Rating = ({ value, reviews }) => (
   </div>
 );
 
+export const Soon = () => <span className="soon"><FaLock aria-hidden="true" />Coming soon</span>;
+
 export const CourseCard = ({ c }) => (
-  <Link to={`/courses/${c.slug}`} className="course-card">
+  <Link to={`/courses/${c.slug}`} className={`course-card${c.coming_soon ? ' is-locked' : ''}`}>
     <img className="course-img" src={c.image || '/images/about.webp'} alt="" loading="lazy" />
     <div className="course-body">
       <span className="tag">{c.category}</span>
       <h3>{c.title}</h3>
       <div className="course-meta">
-        <img src="/images/instructor.webp" alt="" width="40" height="40" />
+        <img src={c.teacher_photo || '/images/instructor.webp'} alt="" width="40" height="40" loading="lazy" />
         <span>{c.instructor}</span>
         {c.modules > 0 && <span className="modules"><FiBook aria-hidden="true" />{c.modules} {c.modules === 1 ? 'Module' : 'Modules'}</span>}
       </div>
       <p>{c.summary}</p>
       <div className="course-foot">
         {c.reviews > 0 ? <Rating value={c.rating} reviews={c.reviews} /> : <span />}
-        <strong>{money(c.price)}</strong>
+        {c.coming_soon ? <Soon /> : <strong>{money(c.price)}</strong>}
       </div>
     </div>
   </Link>
