@@ -6,6 +6,7 @@ import { createApp } from '../app.js';
 import { seed } from '../seed.js';
 import { createSeo } from '../seo.js';
 import { fixSamples } from '../fixSamples.js';
+import { STUDENTS, addTestStudents, freshBackup, look, makeClassLists, removeStudents } from '../testData.js';
 import { classState, scheduleText } from '../classTime.js';
 
 const env = {
@@ -999,4 +1000,34 @@ test('the sample text and reviews can be replaced without touching the owner\'s 
   assert.deepEqual([course.description, Number(course.rating), course.reviews, lessons], ['My own text', 0, 0, 0]);
   assert.deepEqual(await get(mine), before[1]);
   assert.deepEqual(await fixSamples(db), []);
+});
+
+test('all students can be replaced by test students, and courses and the admin stay', async () => {
+  const count = async (sql) => Number((await db.get(`SELECT COUNT(*) AS n FROM ${sql}`)).n);
+  const kept = async () => [await count('courses'), await count('batches'), await count('topics'), await count('posts'), await count("users WHERE role = 'admin'")];
+  for (const title of ['IELTS Reading Module', 'IELTS Writing  Preparation']) {
+    if (!(await db.get('SELECT id FROM courses WHERE title = ?', [title]))) await db.run("INSERT INTO courses (slug, title, summary, description, price) VALUES (?, ?, 'x', 'x', 5)", [`td-${title.length}`, title]);
+  }
+  const { id } = await db.get("SELECT id FROM courses WHERE title = 'IELTS Reading Module'");
+  await db.run("INSERT INTO topics (course_id, title, classes, position) VALUES (?, 'Skimming', 3, 1)", [id]);
+  for (const name of ['R12 (Reading Module)', 'R11 (Reading Module)']) await db.run("INSERT INTO batches (course_id, name, starts_on, class_days, class_time, class_minutes) VALUES (?, ?, '2090-01-07', '6,1,3', '19:00', 90)", [id, name]);
+  const before = await kept();
+  assert.ok((await look(db)).students.length > 0);
+
+  await removeStudents(db);
+  assert.deepEqual(await look(db), { students: [], payments: 0, messages: 0, subscribers: 0, attendance: 0 });
+  const { password, missing } = await addTestStudents(db);
+  assert.deepEqual(missing, ['Listening Mastery Skills']);
+  const now = await look(db);
+  assert.deepEqual([now.students.length, now.payments], [5, 6]);
+  assert.ok(now.students.every((s) => /^012/.test(s.phone) && Date.now() - Date.parse(`${s.created_at.replace(' ', 'T')}Z`) > 8 * 86_400_000));
+  assert.equal(await count('crm_queue'), 5);
+  assert.equal(await count('sms_queue'), 0);
+  assert.ok((await makeClassLists(db)).includes('R12 (Reading Module)'));
+  const login = await fetch(`http://localhost:${server.address().port}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: STUDENTS[0].email, password }) });
+  assert.equal(login.status, 200);
+  await removeStudents(db); // a second time, as before the real start
+  assert.equal((await look(db)).payments, 0);
+  assert.deepEqual(await kept(), before);
+  assert.equal(freshBackup('/no/such/folder', 'website'), null);
 });
