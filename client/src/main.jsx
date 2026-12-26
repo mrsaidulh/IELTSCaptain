@@ -89,6 +89,7 @@ function App() {
                 <Route path="/checkout/:slug" element={<Checkout />} />
                 <Route path="/dashboard" element={<Private><Dashboard /></Private>} />
                 <Route path="/admin" element={<AdminArea><Admin /></AdminArea>} />
+                <Route path="/administrator" element={<Navigate to="/admin" replace />} />
                 <Route path="/admin/students/:id" element={<AdminArea><StudentDashboard /></AdminArea>} />
                 <Route path="*" element={<NotFound />} />
               </>

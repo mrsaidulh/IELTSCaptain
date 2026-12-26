@@ -16,6 +16,6 @@ export const PAGES = {
 };
 // Pages for one person or one job. Google does not list these.
 export const PRIVATE = {
-  '/login': `Log in | ${BRAND}`, '/register': `Create your account | ${BRAND}`, '/forgot': `Forgot your password? | ${BRAND}`,
-  '/dashboard': `My Dashboard | ${BRAND}`, '/admin': `Admin | ${BRAND}`,
+  '/login': `Student login | ${BRAND}`, '/register': `Student registration | ${BRAND}`, '/forgot': `Forgot your password? | ${BRAND}`,
+  '/dashboard': `My Dashboard | ${BRAND}`, '/admin': `Admin | ${BRAND}`, '/administrator': `Admin | ${BRAND}`,
 };

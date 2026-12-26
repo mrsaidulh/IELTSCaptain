@@ -58,6 +58,9 @@ section { position: relative; }
 .nav a:hover, .nav a.active { color: var(--red); }
 .header-actions { display: flex; align-items: center; gap: 14px; }
 .icon-link { display: grid; place-items: center; width: 44px; height: 44px; font-size: 20px; color: #2c2c2c; }
+.icon-link.login { display: flex; align-items: center; gap: 8px; width: auto; padding: 0 6px; text-decoration: none; }
+.icon-link.login span { font-size: 16px; }
+.icon-link.login:hover { color: var(--red); }
 .pill { padding: 5px 15px; border-radius: 17px; background: var(--red); color: #fff; font-size: 16px; line-height: 24px; white-space: nowrap; text-decoration: none; }
 .pill:hover { background: #bf102b; }
 .menu-btn { display: none; width: 44px; height: 44px; border: 0; background: none; font-size: 22px; color: #222; }
@@ -289,6 +292,8 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
 @media (max-width: 700px) {
   .logo { width: 132px; }
   .header-actions { gap: 2px; }
+  .icon-link.login { flex-direction: column; justify-content: center; gap: 2px; }
+  .icon-link.login span { font-size: 12px; line-height: 1; }
   .pill { padding-inline: 12px; font-size: 14px; }
   .icon-link { width: 36px; }
   /* Text on top, teacher photo underneath */

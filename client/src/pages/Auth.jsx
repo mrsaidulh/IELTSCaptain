@@ -74,7 +74,7 @@ export default function Auth({ mode }) {
   if (user) return <Navigate to={state?.from || (user.role === 'admin' ? '/admin' : '/dashboard')} replace />;
   return (
     <>
-      <PageTitle>{signup ? 'Create your account' : 'Log in'}</PageTitle>
+      <PageTitle sub={signup ? 'Make your account to join a course.' : 'Log in to open your dashboard, classes and payments.'}>{signup ? 'Student registration' : 'Student login'}</PageTitle>
       <div className="panel narrow">
         <AccountForm mode={mode}>
           {!signup && <p className="switch"><Link to="/forgot" state={state}>Forgot your password?</Link></p>}
