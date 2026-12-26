@@ -1,11 +1,14 @@
 import { useState } from 'react';
+import {
+  FaArrowUpRightFromSquare, FaBell, FaBookOpen, FaCalendarDays, FaEnvelope, FaNewspaper, FaReceipt, FaRightFromBracket, FaSpellCheck, FaTag, FaUsers,
+} from 'react-icons/fa6';
 import { api, batchLabel, day, money, plainDay, useApi } from '../api.js';
 import { attendedText, MyAttendance, Register } from '../Attendance.jsx';
 import { ClassPlan } from '../ClassPlan.jsx';
 import { CopyCourses } from '../CopyCourses.jsx';
 import { courseDraft } from '../courseDraft.js';
 import { useUser } from '../user.js';
-import { Field, Loading, PageTitle, Problem, Result, useForm } from '../ui.jsx';
+import { Field, Loading, Problem, Result, useForm } from '../ui.jsx';
 
 const toBd = (ms) => new Date(ms + 6 * 3600_000).toISOString().slice(0, 16);
 
@@ -331,8 +334,10 @@ function Manager({ table, course }) {
   );
 }
 
-function Table({ url, head, row }) {
-  const { data, error, reload } = useApi(url);
+/** "from" is a list that the page has loaded already. */
+function Table({ url, from, head, row }) {
+  const own = useApi(from ? null : url);
+  const { data, error, reload } = from || own;
   if (error) return <Problem error={error} />;
   if (!data) return <Loading />;
   if (!data.length) return <p className="state">Nothing here yet.</p>;
@@ -636,6 +641,8 @@ function Students() {
 }
 
 function Orders() {
+  const orders = useApi('/admin/orders');
+  const of = (status) => (orders.data || []).filter((o) => o.status === status);
   const [problem, setProblem] = useState('');
   const batches = useApi('/admin/batches').data || [];
   const move = async (id, batch_id, reload) => {
@@ -647,11 +654,19 @@ function Orders() {
   };
   return (
     <>
-      <p>Check each Transaction ID in your bKash or Nagad app before you approve it.</p>
-      <CrmStatus />
-      <PaymentAlerts />
+      {orders.data && (
+        <ul className="figures">
+          <li className={of('pending').length ? 'now' : ''}><b>{of('pending').length}</b>Waiting for your approval</li>
+          <li><b>{of('approved').length}</b>Approved orders</li>
+          <li><b>{money(of('approved').reduce((sum, o) => sum + o.amount, 0))}</b>Total of approved orders</li>
+        </ul>
+      )}
+      <div className="card notices">
+        <CrmStatus />
+        <PaymentAlerts />
+      </div>
       {problem && <p className="note bad" role="alert">{problem}</p>}
-      <Table url="/admin/orders" head={['Student', 'Course', 'Payment', 'Date', 'Status', 'Action']} row={(o, reload) => [
+      <Table from={orders} head={['Student', 'Course', 'Payment', 'Date', 'Status', 'Action']} row={(o, reload) => [
         <><b>{o.name}</b><small>{o.email}</small><small>{o.phone}</small></>,
         <>
           {o.title}
@@ -744,32 +759,41 @@ function Batches() {
 }
 
 const TABS = {
-  Orders: () => <Orders />,
-  Courses: () => <Manager table="courses" />,
-  Offers: () => <Manager table="offers" />,
-  Batches: () => <Batches />,
-  Students: () => <Students />,
-  Messages: () => <Table url="/admin/messages" head={['From', 'Message', 'Date']} row={(m) => [<><b>{m.name}</b><small>{m.email}</small><small>{m.phone}</small></>, <span className="prose">{m.message}</span>, day(m.created_at)]} />,
-  Blog: () => <Manager table="posts" />,
-  Vocabulary: () => <Manager table="vocabulary" />,
-  Subscribers: () => <Table url="/admin/subscribers" head={['Email', 'Date']} row={(s) => [s.email, day(s.created_at)]} />,
+  Orders: { icon: FaReceipt, about: 'Check each Transaction ID in your bKash or Nagad app before you approve it.', show: () => <Orders /> },
+  Courses: { icon: FaBookOpen, about: 'What you teach, the price and whether admission is open.', show: () => <Manager table="courses" /> },
+  Offers: { icon: FaTag, about: 'Special prices for people who came to a webinar.', show: () => <Manager table="offers" /> },
+  Batches: { icon: FaCalendarDays, about: 'Class times, Zoom links, students and attendance.', show: () => <Batches /> },
+  Students: { icon: FaUsers, about: 'Accounts, batches, logins and class devices.', show: () => <Students /> },
+  Messages: { icon: FaEnvelope, about: 'What visitors wrote on the contact page.', show: () => <Table url="/admin/messages" head={['From', 'Message', 'Date']} row={(m) => [<><b>{m.name}</b><small>{m.email}</small><small>{m.phone}</small></>, <span className="prose">{m.message}</span>, day(m.created_at)]} /> },
+  Blog: { icon: FaNewspaper, about: 'Articles on your website.', show: () => <Manager table="posts" /> },
+  Vocabulary: { icon: FaSpellCheck, about: 'Words on the vocabulary page.', show: () => <Manager table="vocabulary" /> },
+  Subscribers: { icon: FaBell, about: 'People who left their email address.', show: () => <Table url="/admin/subscribers" head={['Email', 'Date']} row={(s) => [s.email, day(s.created_at)]} /> },
 };
 
 export default function Admin() {
-  const { setUser } = useUser();
+  const { user, setUser } = useUser();
   const [tab, setTab] = useState('Orders');
   const logout = async () => { await api('/logout', 'POST'); setUser(null); };
+  const { about, show } = TABS[tab];
   return (
-    <>
-      <PageTitle>Admin</PageTitle>
-      <div className="wrap page admin">
-        <nav className="tabs" aria-label="Admin sections">
-          {Object.keys(TABS).map((t) => <button key={t} type="button" aria-current={t === tab} onClick={() => setTab(t)}>{t}</button>)}
-          <a href="/" target="_blank" rel="noreferrer">View website</a>
-          <button type="button" onClick={logout}>Log out</button>
+    <div className="admin-shell">
+      <aside className="side">
+        <a href="/" className="side-logo"><img src="/images/logo.webp" alt="IELTS Captain" /></a>
+        <nav aria-label="Admin sections">
+          {Object.entries(TABS).map(([name, { icon: Icon }]) => (
+            <button key={name} type="button" aria-current={name === tab} onClick={() => { setTab(name); window.scrollTo(0, 0); }}><Icon aria-hidden="true" />{name}</button>
+          ))}
         </nav>
-        <section key={tab}>{TABS[tab]()}</section>
+      </aside>
+      <div className="admin-main">
+        <header className="topbar">
+          <div><h1>{tab}</h1><p>{about}</p></div>
+          <span className="who">{user.name}</span>
+          <a href="/" target="_blank" rel="noreferrer"><FaArrowUpRightFromSquare aria-hidden="true" />View website</a>
+          <button type="button" onClick={logout}><FaRightFromBracket aria-hidden="true" />Log out</button>
+        </header>
+        <section key={tab} className="admin">{show()}</section>
       </div>
-    </>
+    </div>
   );
 }
