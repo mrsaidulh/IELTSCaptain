@@ -658,9 +658,8 @@ body:has(.admin-shell) :is(.header, .slim-footer) { display: none; }
 .card, .admin > .table-scroll, .admin > .rows:not(:empty) { border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--soft); }
 .card { padding: 14px 20px; }
 .notices:empty { display: none; }
-.admin > .table-scroll > table th { padding-block: 14px; background: #faf9fd; font-size: 14px; }
+.admin > .table-scroll > table th { padding-block: 14px; background: #e6dff6; color: var(--navy); font-size: 14px; }
 .admin > .table-scroll :is(th, td):first-child { padding-left: 20px; }
-.admin > .table-scroll tbody tr:hover { background: #fcfbfe; }
 .admin > .table-scroll tbody tr:last-child td, .admin > .rows li:last-child { border-bottom: 0; }
 .admin > .rows li { padding: 14px 20px; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 16px; }
@@ -724,3 +723,10 @@ body:has(.admin-shell) :is(.header, .slim-footer) { display: none; }
   .hello { padding: 20px; }
 }
 @media (max-width: 560px) { .topbar .person > div { display: none; } }
+/* Rows that are easy to tell apart */
+.admin > .table-scroll :is(th, td) { border-bottom-color: #cdc5e0; }
+.admin > .table-scroll td { padding-block: 16px; }
+.admin > .table-scroll tbody tr:nth-child(even), .admin > .rows li:nth-child(even) { background: #f3effb; }
+.admin > .table-scroll tbody tr:hover, .admin > .rows li:hover { background: #fff6dc; }
+.admin > .rows li { border-bottom-color: #cdc5e0; }
+.admin > .rows { overflow: hidden; }
