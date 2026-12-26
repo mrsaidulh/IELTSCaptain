@@ -16,6 +16,7 @@ import { rememberAd } from './LeadForm.jsx';
 import Home from './pages/Home.jsx';
 import Webinar from './pages/Webinar.jsx';
 import Offer from './pages/Offer.jsx';
+import { CrashGuard } from './CrashGuard.jsx';
 import Auth, { AdminLogin, Forgot } from './pages/Auth.jsx';
 import Course from './pages/Course.jsx';
 import { Checkout, Courses, Dashboard, StudentDashboard } from './pages/Learning.jsx';
@@ -99,5 +100,5 @@ function App() {
 
 rememberAd();
 createRoot(document.getElementById('root')).render(
-  <StrictMode><BrowserRouter><App /></BrowserRouter></StrictMode>,
+  <StrictMode><CrashGuard><BrowserRouter><App /></BrowserRouter></CrashGuard></StrictMode>,
 );
