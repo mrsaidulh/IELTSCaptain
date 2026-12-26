@@ -9,6 +9,8 @@ import { fixSamples } from '../fixSamples.js';
 import { STUDENTS, addTestStudents, freshBackup, look, makeClassLists, removeStudents } from '../testData.js';
 import { classState, scheduleText } from '../classTime.js';
 import { createReminders } from '../reminders.js';
+import { createReports } from '../report.js';
+import { bandOf } from '../../client/src/bands.js';
 
 const env = {
   NODE_ENV: 'test', JWT_SECRET: 'x'.repeat(40), ADMIN_EMAIL: 'boss@example.com',
@@ -809,10 +811,11 @@ test('courses can be copied to another site without touching its students', asyn
   const at = await listen(createApp(db, env));
   const admin = browser(at), s = browser(at);
   await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
-  const make = async (title, slug) => (await admin('POST', '/admin/courses', { title, slug, price: 5000, reviews: 7, rating: 5, published: true })).data.id;
+  const make = async (title, slug) => (await admin('POST', '/admin/courses', { title, slug, price: 5000, published: true })).data.id;
   const batch = { starts_on: '2097-01-05', class_days: '6', class_time: '21:00', class_minutes: 60, seats: 25, published: true };
   const paid = await make('Copy Paid Course', 'copy-paid');
   const stays = await make('Copy Same Course', 'copy-same');
+  await db.run('UPDATE courses SET reviews = 7, rating = 5 WHERE id = ?', [stays]);
   const { data: b1 } = await admin('POST', '/admin/batches', { ...batch, course_id: stays, name: 'C1', join_url: 'https://zoom.example.com/copy-secret' });
   await s('POST', '/register', { name: 'Copy Student', email: 'copy@example.com', phone: '01711111111', password: 'password123' });
   const { id: user } = await db.get('SELECT id FROM users WHERE email = ?', ['copy@example.com']);
@@ -1224,6 +1227,100 @@ test('the policy pages have a text, and the admin can change it', async () => {
   const seo = createSeo(db, env);
   assert.deepEqual([(await seo.info('/refund')).status, (await seo.info('/refund')).hidden], [200, undefined]);
   await db.run('DELETE FROM policies');
+});
+
+test('receipts, refunds, the monthly report, scores and reviews', async () => {
+  const boss = client(), a = client(), b = client();
+  await boss('POST', '/login', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+  const course = (await boss('POST', '/admin/courses', { title: 'Report Course', price: 1000, published: true, reviews: 50, rating: 5 })).data.id;
+  const { slug, reviews } = (await a('GET', '/courses')).data.find((c) => c.id === course);
+  assert.equal(reviews, 0, 'stars cannot be typed in');
+  const batch = (await boss('POST', '/admin/batches', { course_id: course, name: 'RP1', starts_on: '2099-01-05', class_days: '6', class_time: '19:00', class_minutes: 60, published: true })).data.id;
+  const buy = async (c, name, trx) => {
+    await c('POST', '/register', { name, email: `${trx}@example.com`, phone: '01755000001', password: 'password123' });
+    return (await c('POST', '/orders', pay(course, trx, { batch_id: batch }))).data.id;
+  };
+  const one = await buy(a, '=1+1 <b>&"A"', 'REPORT01'), two = await buy(b, 'রাকিব', 'REPORT02');
+  const idOf = async (c) => (await c('GET', '/me')).data.user.id;
+  const [ua, ub] = [await idOf(a), await idOf(b)];
+
+  // Receipt: after approval, and only for the student and the admin
+  assert.equal((await a('GET', `/my/receipts/${one}`)).status, 404);
+  for (const id of [one, two]) await boss('PUT', `/admin/orders/${id}`, { status: 'approved' });
+  const receipt = (await a('GET', `/my/receipts/${one}`)).data;
+  assert.deepEqual([receipt.amount, receipt.trx, receipt.batch, receipt.refunded], [1000, 'REPORT01', 'RP1', 0]);
+  assert.match(receipt.number, /^IC-20\d\d-\d{5}$/);
+  assert.equal((await b('GET', `/my/receipts/${one}`)).status, 404);
+  assert.equal((await client()('GET', `/my/receipts/${one}`)).status, 401);
+  assert.equal((await boss('GET', `/my/receipts/${one}`)).status, 200);
+
+  // Report and refunds. Other tests sold courses too, so only this course is looked at.
+  const month = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 7);
+  const line = async (m = month) => (await boss('GET', `/admin/report?month=${m}`)).data.courses.find((c) => c.course === 'Report Course');
+  assert.deepEqual(await line(), { course: 'Report Course', sales: 2, paid: 2000, refunded: 0, income: 2000 });
+  assert.equal((await a('GET', `/admin/report?month=${month}`)).status, 403);
+  assert.equal((await boss('GET', '/admin/report?month=2026-13')).status, 400);
+  const refund = (id, body) => boss('PUT', `/admin/orders/${id}/refund`, body);
+  for (const amount of ['', -1, 1001, 1.5]) assert.equal((await refund(two, { amount })).status, 400);
+  assert.equal((await refund(two, { amount: '400' })).status, 200);
+  assert.equal((await b('GET', `/courses/${slug}`)).data.owned, true);
+  assert.equal((await line()).income, 1600);
+  assert.equal((await refund(two, { amount: '0' })).status, 200);
+  assert.equal((await line()).income, 2000);
+  assert.equal((await refund(two, { amount: '1000', remove: '1' })).status, 200);
+  assert.equal((await b('GET', `/courses/${slug}`)).data.owned, false);
+  assert.deepEqual(await line(), { course: 'Report Course', sales: 2, paid: 2000, refunded: 1000, income: 1000 });
+  assert.equal((await b('GET', `/my/receipts/${two}`)).data.refunded, 1000);
+  await db.run('UPDATE orders SET refunded_at = ? WHERE id = ?', [Date.parse('2030-03-01T00:30:00+06:00'), two]);
+  assert.deepEqual([(await line()).income, (await line('2030-03')).income, await line('2030-02')], [2000, -1000, undefined], 'a refund counts in its own month, Bangladesh time');
+  await boss('PUT', `/admin/orders/${two}`, { status: 'approved' });
+  assert.deepEqual([(await b('GET', `/my/receipts/${two}`)).data.refunded, (await line()).income], [0, 2000]);
+  const book = await createReports(db).excel(month);
+  assert.equal(book.subarray(0, 4).toString('latin1'), 'PK\x03\x04');
+  assert.ok(book.includes('=1+1 &lt;b&gt;&amp;&quot;A&quot;') && book.includes('রাকিব') && !book.includes('<f>'));
+
+  // Scores
+  const test = { name: 'Practice 1', skill: 'reading-ac', by: 'correct', taken_on: '2026-12-01' };
+  const url = `/admin/batches/${batch}/scores`;
+  for (const bad of [{ scores: [] }, { scores: [{ user_id: ua, value: 41 }] }, { by: 'band', scores: [{ user_id: ua, value: 6.3 }] }, { scores: [{ user_id: 1, value: 30 }] }, { skill: 'toString', scores: [{ user_id: ua, value: 30 }] }, { taken_on: '2026-02-31', scores: [{ user_id: ua, value: 30 }] }]) {
+    assert.equal((await boss('POST', url, { ...test, ...bad })).status, 400);
+  }
+  assert.equal((await a('POST', url, test)).status, 403);
+  await boss('POST', url, { ...test, name: 'Practice 2', taken_on: '2026-12-08', scores: [{ user_id: ua, value: '30' }] });
+  assert.equal((await boss('POST', url, { ...test, scores: [{ user_id: ua, value: '23' }, { user_id: ub, value: '0' }] })).status, 201);
+  await boss('POST', url, { ...test, skill: 'writing', name: 'Essay', scores: [{ user_id: ua, value: '6.5' }, { user_id: ub, value: '' }] });
+  const mine = (await a('GET', '/my/scores')).data;
+  assert.deepEqual(mine.map((s) => [s.name, s.correct, s.band]), [['Practice 1', 23, 6], ['Essay', null, 6.5], ['Practice 2', 30, 7]]);
+  assert.deepEqual((await b('GET', '/my/scores')).data.map((s) => s.band), [0]);
+  assert.deepEqual((await boss('GET', `/admin/students/${ua}/dashboard`)).data.scores, mine);
+  assert.equal((await boss('PUT', `/admin/scores/${mine[0].id}`, { ...test, scores: [{ user_id: ua, value: '27' }] })).status, 200);
+  assert.deepEqual([(await a('GET', '/my/scores')).data[0].band, (await b('GET', '/my/scores')).data.length], [6.5, 0]);
+  assert.equal((await boss('DELETE', `/admin/scores/${mine[0].id}`)).status, 200);
+  assert.equal((await a('GET', '/my/scores')).data.length, 2);
+  assert.deepEqual([bandOf('listening', 40), bandOf('listening', 18), bandOf('reading-gt', 30), bandOf('reading-ac', 0)], [9, 5.5, 6, 0]);
+
+  // Reviews: only after the last class, and shown only after the admin says yes
+  const write = (c, stars, body = 'The classes were clear.') => c('POST', '/my/reviews', { course_id: course, stars, body });
+  assert.equal((await write(a, 5)).status, 403);
+  await db.run("UPDATE batches SET starts_on = '2026-01-03', ends_on = '2026-02-01' WHERE id = ?", [batch]);
+  assert.equal((await a('GET', '/my/orders')).data[0].batch.over, true);
+  assert.equal((await write(client(), 5)).status, 401);
+  for (const bad of [0, 6, 4.5]) assert.equal((await write(a, bad)).status, 400);
+  assert.equal((await write(a, 5, 'Good')).status, 400);
+  assert.equal((await write(a, '5')).status, 201);
+  assert.equal((await write(b, 2, 'Too fast for me, sorry.')).status, 201);
+  const page = async () => { const { data: c } = await client()('GET', `/courses/${slug}`); return [c.reviews, Number(c.rating), c.reviewList.length]; };
+  assert.deepEqual(await page(), [0, 0, 0]);
+  const list = (await boss('GET', '/admin/reviews')).data.filter((r) => r.course === 'Report Course');
+  assert.equal((await a('PUT', `/admin/reviews/${list[0].id}`, { status: 'approved' })).status, 403);
+  for (const r of list) await boss('PUT', `/admin/reviews/${r.id}`, { status: 'approved' });
+  assert.deepEqual(await page(), [2, 3.5, 2]);
+  const shown = (await client()('GET', '/reviews')).data[0];
+  assert.deepEqual(Object.keys(shown).sort(), ['body', 'course', 'created_at', 'id', 'name', 'stars']);
+  await write(b, 4, 'Better the second time.');
+  assert.deepEqual(await page(), [1, 5, 1], 'a changed review waits again');
+  await boss('PUT', `/admin/reviews/${list.find((r) => r.user_id === ua).id}`, { status: 'hidden' });
+  assert.deepEqual(await page(), [0, 0, 0]);
 });
 
 test('all students can be replaced by test students, and courses and the admin stay', async () => {

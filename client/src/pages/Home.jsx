@@ -6,6 +6,7 @@ import {
 import { MdVideoSettings } from 'react-icons/md';
 import { useApi } from '../api.js';
 import { site, stats, testimonials } from '../site.js';
+import { Stars } from '../Reviews.jsx';
 import { WebinarStrip } from './Webinar.jsx';
 import { CourseCard, Dashes, Loading, Plane, Problem } from '../ui.jsx';
 
@@ -19,7 +20,7 @@ const FEATURES = [
   [FaCommentDots, 'Ask Your Teacher', 'Ask your questions in class, or send us a message on WhatsApp.'],
 ];
 
-function Testimonials() {
+function Testimonials({ list }) {
   const track = useRef(null);
   const [active, setActive] = useState(0);
   const [pages, setPages] = useState(1);
@@ -37,12 +38,12 @@ function Testimonials() {
   return (
     <>
       <div className="reviews" ref={track} onScroll={measure} tabIndex="0" role="region" aria-label="Student reviews">
-        {testimonials.map((t, i) => (
+        {list.map((t, i) => (
           <article key={i}>
-            <h3>{t.title}</h3>
+            {t.stars ? <Stars n={t.stars} /> : <h3>{t.title}</h3>}
             <p>{t.text}</p>
             <div className="reviewer">
-              <img src={t.photo} alt="" width="55" height="55" loading="lazy" />
+              {t.photo && <img src={t.photo} alt="" width="55" height="55" loading="lazy" />}
               <div><b>{t.name}</b><span>{t.role}</span></div>
               {site.trustpilotUrl && <a href={site.trustpilotUrl} target="_blank" rel="noreferrer"><FaStar />Trustpilot</a>}
             </div>
@@ -63,6 +64,7 @@ function Testimonials() {
 
 export default function Home() {
   const { data: courses, error } = useApi('/courses');
+  const said = [...testimonials, ...(useApi('/reviews').data || []).map((r) => ({ stars: r.stars, text: r.body, name: r.name, role: r.course }))];
   return (
     <>
       <WebinarStrip />
@@ -134,11 +136,11 @@ export default function Home() {
         </div>
       </section>
 
-      {testimonials.length > 0 && <section className="say">
+      {said.length > 0 && <section className="say">
         <div className="wrap">
           <h2 className="center">What Our Students Say</h2>
           <Dashes />
-          <Testimonials />
+          <Testimonials list={said} />
         </div>
         <Plane side="left" style={{ top: 132 }} />
       </section>}

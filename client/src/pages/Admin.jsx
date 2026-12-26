@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import {
-  FaArrowUpRightFromSquare, FaBell, FaBookOpen, FaCalendarDays, FaCircleCheck, FaClock, FaEnvelope, FaFileLines, FaGaugeHigh, FaGear, FaMoneyBillWave, FaNewspaper, FaReceipt, FaRightFromBracket, FaSpellCheck, FaTag, FaUsers,
+  FaArrowUpRightFromSquare, FaBell, FaBookOpen, FaCalendarDays, FaChartColumn, FaCircleCheck, FaClock, FaEnvelope, FaFileLines, FaGaugeHigh, FaGear, FaMoneyBillWave, FaNewspaper, FaReceipt, FaRightFromBracket, FaSpellCheck, FaStar, FaTag, FaUsers,
 } from 'react-icons/fa6';
 import { api, batchLabel, day, money, plainDay, useApi } from '../api.js';
 import { attendedText, MyAttendance, Register } from '../Attendance.jsx';
 import { Policies, Settings } from '../AdminSettings.jsx';
 import { ClassPlan } from '../ClassPlan.jsx';
+import { Report } from '../Report.jsx';
+import { AdminReviews } from '../Reviews.jsx';
+import { BatchScores, MyScores } from '../Scores.jsx';
 import { CopyCourses } from '../CopyCourses.jsx';
 import { courseDraft } from '../courseDraft.js';
 import { useUser } from '../user.js';
@@ -32,8 +35,7 @@ const FORMS = {
       ['instructor', 'Instructor name'], ['teacher_bio', 'About the instructor', 'area', 'Experience, your own IELTS score, how you teach'],
       ['teacher_photo', 'Instructor photo link', 'text', 'Starts with https:// or /images/'],
       ['faq', 'Common questions', 'area', 'First line: the question. Next lines: the answer. Leave an empty line before the next question'],
-      ['modules', 'Number of modules', 'number', '0 hides it'], ['rating', 'Rating (0 to 5)', 'number'],
-      ['reviews', 'Number of reviews', 'number', '0 hides the rating. Only use real reviews'], ['published', 'Admission', 'admission']],
+      ['modules', 'Number of modules', 'number', '0 hides it'], ['published', 'Admission', 'admission']],
   },
   batches: {
     one: 'batch', title: (r) => `${r.name}: ${plainDay(r.starts_on)}`,
@@ -180,7 +182,7 @@ function Editor({ table, row, extra, onClose }) {
       ) : (
         <Field key={key} label={label} name={key} hint={hint} defaultValue={type === 'datetime-local' && row[key] ? toBd(row[key]) : row[key] ?? (key === 'classes' ? 1 : '')}
           {...(type === 'area' ? { area: true } : { type })}
-          {...(type === 'number' ? { min: 0, step: key === 'rating' ? 0.1 : 1 } : {})}
+          {...(type === 'number' ? { min: 0, step: 1 } : {})}
           required={key === fields[0][0] || key === 'price' || key === 'ends_at' || key === 'starts_on' || key === 'class_time' || key === 'class_minutes' || key === 'meaning'} />
       )))}
       <Result form={f} />
@@ -416,6 +418,8 @@ const Payment = ({ o }) => (
     <small>{PAID_BY[o.method] || o.method}{o.sender_number && ` from ${o.sender_number}`}</small>
     <small>{o.trx_id.startsWith('HAND-') ? 'Added by hand' : `TrxID ${o.trx_id}`}</small>
     {o.offer && <small>Offer: {o.offer}</small>}
+    {o.refunded > 0 && <small className="bad">{money(o.refunded)} sent back</small>}
+    {(o.status === 'approved' || o.refunded > 0) && <small><a href={`/receipt/${o.id}`} target="_blank" rel="noreferrer">Receipt</a></small>}
   </>
 );
 
@@ -556,7 +560,7 @@ function Student({ id, onClose, note }) {
   const back = <button type="button" className="btn line" onClick={onClose}>Back to students</button>;
   if (error) return <>{back}<Problem error={error} /></>;
   if (!data) return <Loading />;
-  const { student: s, courses, orders, device, history, attendance } = data;
+  const { student: s, courses, orders, device, history, attendance, scores } = data;
   if (adding) return <Enrol student={s} onClose={(saved) => { setAdding(false); if (saved) reload(); }} />;
   return (
     <>
@@ -599,6 +603,8 @@ function Student({ id, onClose, note }) {
       })}
       <h2>Attendance</h2>
       <MyAttendance rows={attendance} />
+      <h2>Test scores</h2>
+      <MyScores rows={scores} />
       <h2>Class device</h2>
       <div className="row-actions">
         {device ? (
@@ -662,7 +668,8 @@ const Figures = ({ list }) => (
 );
 const STATUS = { pending: 'Waiting', approved: 'Approved', rejected: 'Rejected' };
 const withStatus = (orders, status) => (orders.data || []).filter((o) => o.status === status);
-const total = (list) => money(list.reduce((sum, o) => sum + o.amount, 0));
+/** What is left after the money that went back */
+const income = (orders) => money((orders.data || []).filter((o) => o.status === 'approved' || o.refunded > 0).reduce((sum, o) => sum + o.amount - o.refunded, 0));
 
 /** The first page: what needs work today */
 function Overview({ orders, go }) {
@@ -688,7 +695,7 @@ function Overview({ orders, go }) {
       </div>
       <Figures list={[
         [FaClock, 'amber', pending.length, 'Payments to approve'],
-        [FaMoneyBillWave, 'green', total(withStatus(orders, 'approved')), 'Total of approved orders'],
+        [FaMoneyBillWave, 'green', income(orders), 'Total income after refunds'],
         [FaUsers, 'violet', students.length, 'Student accounts'],
         [FaBell, 'red', waiting.length, 'Waiting for a locked course'],
       ]} />
@@ -723,7 +730,24 @@ function Overview({ orders, go }) {
   );
 }
 
+/** Money the admin has sent back in bKash or Nagad. This only writes it down. */
+function Refund({ order: o, onClose }) {
+  const f = useForm(async (v) => { await api(`/admin/orders/${o.id}/refund`, 'PUT', v); onClose(true); });
+  return (
+    <form className="panel" onSubmit={f.onSubmit}>
+      <h2>Refund for {o.name}</h2>
+      <p>{o.title}, {money(o.amount)}, paid by {PAID_BY[o.method] || o.method}{o.sender_number && ` from ${o.sender_number}`}</p>
+      <p className="note warn">Send the money in your bKash or Nagad app first. This page does not send money. It only writes the refund down for the receipt and the report.</p>
+      <Field label="Amount sent back (BDT)" name="amount" type="number" min="0" max={o.amount} required defaultValue={o.refunded || o.amount} hint="Write 0 to undo a refund" />
+      {o.status === 'approved' && <label className="check"><input type="checkbox" name="remove" value="1" defaultChecked={!o.refunded} /> Also take the course away from this student</label>}
+      <Result form={f} />
+      <div className="actions"><button className="btn red" disabled={f.busy}>Save refund</button><button type="button" className="btn line" onClick={() => onClose()}>Cancel</button></div>
+    </form>
+  );
+}
+
 function Orders({ orders }) {
+  const [refund, setRefund] = useState(null);
   const [problem, setProblem] = useState('');
   const batches = useApi('/admin/batches').data || [];
   const move = async (id, batch_id, reload) => {
@@ -733,13 +757,14 @@ function Orders({ orders }) {
   const set = async (id, status, reload) => {
     try { await api(`/admin/orders/${id}`, 'PUT', { status }); setProblem(''); reload(); } catch (e) { setProblem(e.message); }
   };
+  if (refund) return <Refund order={refund} onClose={(saved) => { setRefund(null); if (saved) orders.reload(); }} />;
   return (
     <>
       {orders.data && (
         <Figures list={[
           [FaClock, 'amber', withStatus(orders, 'pending').length, 'Waiting for your approval'],
           [FaCircleCheck, 'violet', withStatus(orders, 'approved').length, 'Approved orders'],
-          [FaMoneyBillWave, 'green', total(withStatus(orders, 'approved')), 'Total of approved orders'],
+          [FaMoneyBillWave, 'green', income(orders), 'Total income after refunds'],
         ]} />
       )}
       <div className="card notices">
@@ -759,6 +784,7 @@ function Orders({ orders }) {
         <div className="row-actions">
           {o.status !== 'approved' && <button type="button" onClick={() => set(o.id, 'approved', reload)}>Approve</button>}
           {o.status !== 'rejected' && <button type="button" className="danger" onClick={() => set(o.id, 'rejected', reload)}>{o.status === 'approved' ? 'Remove access' : 'Reject'}</button>}
+          {(o.status === 'approved' || o.refunded > 0) && <button type="button" onClick={() => setRefund(o)}>Refund</button>}
         </div>,
       ]} />
     </>
@@ -813,6 +839,7 @@ function Batches() {
   if (view?.plan) return <ClassPlan id={view.plan} LinkBox={LinkBox} onClose={close} />;
   if (view?.list) return <ClassList id={view.list} onClose={close} />;
   if (view?.register) return <Register id={view.register} onClose={close} />;
+  if (view?.scores) return <BatchScores id={view.scores} onClose={close} />;
   if (view?.edit) return <Editor table="batches" row={view.edit} extra={{ course_id: view.course }} onClose={close} />;
   if (error) return <Problem error={error} />;
   if (!data) return <Loading />;
@@ -850,6 +877,7 @@ function Batches() {
               <button type="button" onClick={() => setView({ plan: b.id })}>Classes</button>
               <button type="button" onClick={() => setView({ list: b.id })}>Students</button>
               <button type="button" onClick={() => setView({ register: b.id })}>Attendance</button>
+              <button type="button" onClick={() => setView({ scores: b.id })}>Test scores</button>
               <button type="button" onClick={() => setView({ edit: b, course: b.course_id })}>Edit days and time</button>
             </div>
           </li>
@@ -866,6 +894,8 @@ const TABS = {
   Offers: { icon: FaTag, about: 'Special prices for people who came to a webinar.', show: () => <Manager table="offers" /> },
   Batches: { icon: FaCalendarDays, about: 'Class times, Zoom links, students and attendance.', show: () => <Batches /> },
   Students: { icon: FaUsers, about: 'Accounts, batches, logins and class devices.', show: () => <Students /> },
+  Reports: { icon: FaChartColumn, about: 'Income, new students and attendance of each month.', show: () => <Report Figures={Figures} /> },
+  Reviews: { icon: FaStar, about: 'What students wrote after their course. You decide what goes on the website.', show: (p) => <AdminReviews onChange={p.reviews.reload} /> },
   Messages: { icon: FaEnvelope, about: 'What visitors wrote on the contact page.', show: () => <Table url="/admin/messages" head={['From', 'Message', 'Date']} row={(m) => [<Person name={m.name}><b>{m.name}</b><small>{m.email}</small><small>{m.phone}</small></Person>, <span className="prose">{m.message}</span>, day(m.created_at)]} /> },
   Blog: { icon: FaNewspaper, about: 'Articles on your website.', show: () => <Manager table="posts" /> },
   Vocabulary: { icon: FaSpellCheck, about: 'Words on the vocabulary page.', show: () => <Manager table="vocabulary" /> },
@@ -878,7 +908,8 @@ export default function Admin() {
   const { user, setUser } = useUser();
   const [tab, setTab] = useState('Dashboard');
   const orders = useApi('/admin/orders');
-  const pending = withStatus(orders, 'pending').length;
+  const reviews = useApi('/admin/reviews');
+  const waiting = { Orders: withStatus(orders, 'pending').length, Reviews: withStatus(reviews, 'pending').length };
   const go = (name) => { setTab(name); orders.reload(); window.scrollTo(0, 0); };
   const logout = async () => { await api('/logout', 'POST'); setUser(null); };
   const { about, show } = TABS[tab];
@@ -888,7 +919,7 @@ export default function Admin() {
         <a href="/" className="side-logo"><img src="/images/logo.webp" alt="IELTS Captain" /></a>
         <nav aria-label="Admin sections">
           {Object.entries(TABS).map(([name, { icon: Icon }]) => (
-            <button key={name} type="button" aria-current={name === tab} onClick={() => go(name)}><Icon aria-hidden="true" />{name}{name === 'Orders' && pending > 0 && <i>{pending}<span className="sr"> waiting</span></i>}</button>
+            <button key={name} type="button" aria-current={name === tab} onClick={() => go(name)}><Icon aria-hidden="true" />{name}{waiting[name] > 0 && <i>{waiting[name]}<span className="sr"> waiting</span></i>}</button>
           ))}
         </nav>
       </aside>
@@ -899,7 +930,7 @@ export default function Admin() {
           <a href="/" target="_blank" rel="noreferrer"><FaArrowUpRightFromSquare aria-hidden="true" />View website</a>
           <button type="button" onClick={logout}><FaRightFromBracket aria-hidden="true" />Log out</button>
         </header>
-        <section key={tab} className="admin">{show({ orders, go })}</section>
+        <section key={tab} className="admin">{show({ orders, go, reviews })}</section>
       </div>
     </div>
   );

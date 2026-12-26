@@ -24,7 +24,7 @@ export const STUDENTS = [
   { name: 'Hand Added', email: 'hand@example.com', phone: '01200000013', method: 'cash', orders: [['IELTS Reading Module', 'R11', 2500, 'approved']] },
 ];
 // Children before parents
-const TABLES = ['class_reminders', 'attendance', 'class_sessions', 'class_joins', 'zoom_links', 'student_devices', 'device_codes', 'password_resets',
+const TABLES = ['scores', 'score_tests', 'course_reviews', 'class_reminders', 'attendance', 'class_sessions', 'class_joins', 'zoom_links', 'student_devices', 'device_codes', 'password_resets',
   'course_interests', 'course_waiters', 'lesson_progress', 'sms_queue', 'crm_queue', 'messages', 'subscribers'];
 const same = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const stamp = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
@@ -45,6 +45,7 @@ export async function removeStudents(db, env = {}) {
   if (zoom.connected) for (const { user_id } of withLinks) await zoom.tidy(user_id); // their Zoom links stop working too
   for (const t of TABLES) await db.run(`DELETE FROM ${t}`);
   await db.run("DELETE FROM login_history WHERE user_id IN (SELECT id FROM users WHERE role = 'student')");
+  await db.run('UPDATE courses SET rating = 0, reviews = 0');
   await db.run("DELETE FROM users WHERE role = 'student'");
 }
 

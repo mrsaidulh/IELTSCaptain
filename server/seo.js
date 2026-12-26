@@ -25,7 +25,7 @@ export function createSeo(db, env) {
     }
     const hidden = (title, status = 200) => ({ status, title, description: PAGES['/'][1], path, hidden: true });
     if (Object.hasOwn(PRIVATE, path)) return hidden(PRIVATE[path]);
-    if (/^\/(admin|checkout|offer)\/[^/]/.test(path)) return hidden(BRAND);
+    if (/^\/(admin|checkout|offer|receipt)\/[^/]/.test(path)) return hidden(BRAND);
     const [, kind, slug] = path.match(/^\/(courses|blogs)\/([^/]+)$/) || [];
     let name = '';
     try { name = decodeURIComponent(slug || ''); } catch { /* not a real address */ }

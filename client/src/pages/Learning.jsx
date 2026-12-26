@@ -6,6 +6,8 @@ import { BatchChoice } from '../BatchChoice.jsx';
 import { TellMe } from '../ComingSoon.jsx';
 import { useUser } from '../user.js';
 import { NextClass } from '../LiveClass.jsx';
+import { MyReview } from '../Reviews.jsx';
+import { MyScores } from '../Scores.jsx';
 import { MyClasses } from '../MyClasses.jsx';
 import { AccountForm, ResetForm } from './Auth.jsx';
 import { CourseCard, Field, Loading, PageTitle, Problem, Result, Soon, useForm } from '../ui.jsx';
@@ -156,10 +158,11 @@ export function Dashboard() {
   const { user, setUser } = useUser();
   const { data, error, reload } = useApi('/my/orders');
   const attendance = useApi('/my/attendance').data;
+  const scores = useApi('/my/scores').data;
   const logout = async () => { await api('/logout', 'POST'); setUser(null); };
   if (error) return <Problem error={error} />;
   if (!data) return <Loading />;
-  return <DashboardView user={user} data={data} attendance={attendance} onChange={reload} onLogout={logout} />;
+  return <DashboardView user={user} data={data} attendance={attendance} scores={scores} onChange={reload} onLogout={logout} />;
 }
 
 /** The admin's look at the dashboard of one student: the same page, but nothing on it can be used. */
@@ -176,12 +179,12 @@ export function StudentDashboard() {
           <Link to="/admin" className="btn line">Back to admin</Link>
         </div>
       </div>
-      <DashboardView user={data.user} data={data.orders} attendance={data.attendance} readOnly />
+      <DashboardView user={data.user} data={data.orders} attendance={data.attendance} scores={data.scores} readOnly />
     </>
   );
 }
 
-function DashboardView({ user, data, attendance, onChange, onLogout, readOnly }) {
+function DashboardView({ user, data, attendance, scores, onChange, onLogout, readOnly }) {
   const active = data.filter((o) => o.status === 'approved');
   // The class that comes first is on top.
   const classes = [...active].sort((a, b) => (b.batch?.open || 0) - (a.batch?.open || 0) || (a.batch?.nextAt || Infinity) - (b.batch?.nextAt || Infinity) || 0);
@@ -193,6 +196,7 @@ function DashboardView({ user, data, attendance, onChange, onLogout, readOnly })
       <div className="wrap page dash">
         <div>
           {classes.map((o) => <NextClass key={o.id} title={o.title} batch={o.batch} courseId={o.course_id} onChange={onChange} readOnly={readOnly} />)}
+          {active.filter((o) => o.batch?.over).map((o) => <MyReview key={o.id} order={o} onChange={onChange} readOnly={readOnly} />)}
           <MyClasses orders={active} attendance={attendance || []} readOnly={readOnly} />
           <h2>My courses</h2>
           {!active.length && <p>You have no open course yet. <Link to="/courses">See our courses</Link></p>}
@@ -224,6 +228,7 @@ function DashboardView({ user, data, attendance, onChange, onLogout, readOnly })
             </>
           )}
           {attendance && (attendance.length > 0 || device) && <><h2>My attendance</h2><MyAttendance rows={attendance} /></>}
+          {scores && (scores.length > 0 || device) && <><h2>My test scores</h2><MyScores rows={scores} /></>}
           <h2>My payments</h2>
           {!data.length ? <p>You have no payments yet.</p> : (
             <ul className="payments">
@@ -232,10 +237,12 @@ function DashboardView({ user, data, attendance, onChange, onLogout, readOnly })
                   <div>
                     <b>{o.title}</b>
                     <small>{day(o.created_at)} · {PAID_BY[o.method] || o.method}{!o.trx_id.startsWith('HAND-') && ` · TrxID ${o.trx_id}`}</small>
-                    {o.status === 'rejected' && !active.some((x) => x.course_id === o.course_id) && <small>We could not find this payment. Please check the TrxID and <Link to={`/checkout/${o.slug}`}>try again</Link>, or <Link to="/contact">contact us</Link>.</small>}
+                    {o.refunded > 0 && <small>{money(o.refunded)} was sent back to you.</small>}
+                    {(o.status === 'approved' || o.refunded > 0) && <small>{readOnly ? <a href={`/receipt/${o.id}`} target="_blank" rel="noreferrer">Receipt</a> : <Link to={`/receipt/${o.id}`}>Download receipt</Link>}</small>}
+                    {o.status === 'rejected' && !o.refunded && !active.some((x) => x.course_id === o.course_id) && <small>We could not find this payment. Please check the TrxID and <Link to={`/checkout/${o.slug}`}>try again</Link>, or <Link to="/contact">contact us</Link>.</small>}
                   </div>
                   <b>{money(o.amount)}</b>
-                  <span className={`badge ${o.status}`}>{PAYMENT[o.status]}</span>
+                  <span className={`badge ${o.refunded ? '' : o.status}`}>{!o.refunded ? PAYMENT[o.status] : o.refunded === o.amount ? 'Refunded' : 'Part refunded'}</span>
                 </li>
               ))}
             </ul>

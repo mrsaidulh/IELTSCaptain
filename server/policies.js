@@ -63,7 +63,8 @@ We can change these rules. The newest version is always on this page. The laws o
 # What we collect
 - Your account: name, email address, mobile number and password. The password is saved in a form that nobody can read.
 - Your payments: amount, method, the number you paid from and the Transaction ID. We never ask for your PIN or OTP of bKash or Nagad.
-- Your classes: your batch, when you joined, your attendance and the lessons you finished.
+- Your classes: your batch, when you joined, your attendance, your practice test scores and the lessons you finished.
+- Your review, if you write one. After we approve it, everyone can see it on our website with your name.
 - Your logins: time, IP address and type of device. We keep this login history for 180 days.
 - Messages and forms: what you write to us, and the number you leave to hear about a course or a webinar.
 - Where you came from: if you click one of our ads, we remember which ad it was.

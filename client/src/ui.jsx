@@ -180,7 +180,7 @@ export const PageTitle = ({ children, sub }) => (
 
 export const Rating = ({ value, reviews }) => (
   <div className="rating">
-    <b>{Number(value).toFixed(1)}/{reviews}</b>
+    <b>{Number(value).toFixed(1)} ({reviews} {reviews === 1 ? 'review' : 'reviews'})</b>
     <span role="img" aria-label={`${value} out of 5 stars`}>
       {[1, 2, 3, 4, 5].map((n) => <FaStar key={n} className={n <= Math.round(value) ? '' : 'off'} />)}
     </span>

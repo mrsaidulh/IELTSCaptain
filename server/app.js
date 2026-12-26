@@ -19,6 +19,9 @@ import { createPaymentSms } from './paymentSms.js';
 import { BEFORE, createReminders } from './reminders.js';
 import { createAdminCode } from './adminCode.js';
 import { createPolicies } from './policies.js';
+import { createReports } from './report.js';
+import { createReviews } from './reviews.js';
+import { createScores } from './scores.js';
 import { isDuplicate, isInUse } from './db.js';
 import { createSeo } from './seo.js';
 import { exportContent, importContent } from './content.js';
@@ -39,6 +42,9 @@ export function createApp(db, env) {
   const passwordReset = createPasswordReset(db, env, crmSync.sendResetCode);
   const adminCode = createAdminCode(db, env, crmSync.sendResetCode);
   const policies = createPolicies(db);
+  const reports = createReports(db);
+  const reviews = createReviews(db);
+  const scores = createScores(db);
   const reminders = createReminders(db, paymentSms);
   if (crmSync.connected) setInterval(() => reminders.due().catch((e) => console.error('Reminders:', e.message)), 60_000).unref();
   const zoom = createZoom(db, env);
@@ -223,7 +229,7 @@ export function createApp(db, env) {
     const b = req.user && await batchOf(req.user, courseId);
     if (!b) return null;
     const { id, name, starts_on, schedule, note, lms_url } = b;
-    return { id, classes: forStudent(b), nextName: currentClass(b)?.name || '', name, starts_on, schedule, days: daysText(b), time: timeText(b), note, lms_url, hasLink: !!linkOf(b), ...classState(b), ...await devices.state(req) };
+    return { id, over: isOver(b), classes: forStudent(b), nextName: currentClass(b)?.name || '', name, starts_on, schedule, days: daysText(b), time: timeText(b), note, lms_url, hasLink: !!linkOf(b), ...classState(b), ...await devices.state(req) };
   };
   const logJoin = (req, b, allowed) => db.run('INSERT INTO class_joins (user_id, batch_id, device, ip, allowed, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     [req.user.id, b.id, deviceName(req.headers['user-agent']), visitorIp(req), allowed ? 1 : 0, Date.now()]);
@@ -276,6 +282,7 @@ export function createApp(db, env) {
       topics: await topicsOf(db, course.id),
       batches: course.coming_soon ? [] : await openBatches(course.id),
       myBatch: await myBatch(req, course.id),
+      reviewList: await reviews.ofCourse(course.id),
       // Paid material never leaves the server unless this person may see it.
       lessons: lessons.map((l) => {
         const open = owned || (!!l.is_preview && !locked);
@@ -311,6 +318,7 @@ export function createApp(db, env) {
     res.json((await db.get('SELECT * FROM posts WHERE slug = ? AND published = 1', [req.params.slug])) || fail(404, 'Post not found.'));
   });
   app.get('/api/policies/:slug', async (req, res) => res.json((await policies.get(req.params.slug)) || fail(404, 'Page not found.')));
+  app.get('/api/reviews', async (req, res) => res.json(await reviews.latest()));
   app.get('/api/vocabulary', async (req, res) => res.json(await db.all('SELECT * FROM vocabulary ORDER BY word')));
 
   app.post('/api/contact', formLimit, async (req, res) => {
@@ -392,9 +400,18 @@ export function createApp(db, env) {
   });
 
   app.get('/api/my/attendance', needUser, async (req, res) => res.json(await attendance.of(req.user.id)));
+  app.get('/api/my/scores', needUser, async (req, res) => res.json(await scores.of(req.user.id)));
+  app.get('/api/my/receipts/:id', needUser, async (req, res) => res.json(await reports.receipt(req.user, req.params.id)));
+  app.post('/api/my/reviews', needUser, formLimit, async (req, res) => {
+    const course = Number(req.body.course_id) || 0;
+    const b = await batchOf(req.user, course);
+    if (!b || !isOver(b)) fail(403, 'You can write a review after the last class of your batch.');
+    await reviews.write(req.user.id, course, req.body);
+    res.status(201).json({ ok: true });
+  });
   // who is a request, or { user, cookies } when the admin looks at a student's dashboard
   const ordersOf = async (who) => {
-    const orders = await db.all(`SELECT o.id, o.course_id, o.amount, o.method, o.trx_id, o.status, o.created_at, c.title, c.slug, c.image, b.starts_on, b.schedule,
+    const orders = await db.all(`SELECT o.id, o.course_id, o.amount, o.method, o.trx_id, o.status, o.refunded, o.created_at, c.title, c.slug, c.image, b.starts_on, b.schedule,
         (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons,
         (SELECT COUNT(*) FROM lesson_progress p JOIN lessons l ON l.id = p.lesson_id
           WHERE l.course_id = c.id AND p.user_id = o.user_id) AS done
@@ -403,6 +420,7 @@ export function createApp(db, env) {
     for (const o of orders.filter((x) => x.status === 'approved')) {
       o.batch = await myBatch(who, o.course_id);
       o.topics = await topicsOf(db, o.course_id);
+      o.review = await reviews.of(who.user.id, o.course_id);
     }
     return orders;
   };
@@ -441,6 +459,8 @@ export function createApp(db, env) {
     if (!order) fail(404, 'Order not found.');
     // Only the click that changes it counts, so two quick clicks send one SMS.
     const { changes } = await db.run('UPDATE orders SET status = ? WHERE id = ? AND status = ?', [req.body.status, id, order.status]);
+    // Approving it again after a refund means the money is there again
+    if (changes && req.body.status === 'approved' && order.status !== 'approved') await db.run('UPDATE orders SET approved_at = ?, refunded = 0, refunded_at = 0 WHERE id = ?', [Date.now(), id]);
     if (changes && req.body.status !== order.status) {
       zoom.tidy(order.user_id).catch((e) => console.error('Zoom:', e.message));
       await crmSync.changed(order.user_id);
@@ -449,6 +469,36 @@ export function createApp(db, env) {
     }
     res.json({ ok: true });
   });
+  // Writes down money that the admin sent back in bKash or Nagad. The website itself never moves money.
+  admin.put('/orders/:id/refund', async (req, res) => {
+    const order = await db.get('SELECT id, user_id, amount, refunded, refunded_at, status FROM orders WHERE id = ?', [Number(req.params.id) || 0]);
+    if (!order) fail(404, 'Order not found.');
+    if (order.status !== 'approved' && !order.refunded) fail(409, 'Only an approved payment can be refunded.');
+    const amount = Number(req.body.amount);
+    if (req.body.amount === '' || !Number.isInteger(amount) || amount < 0 || amount > order.amount) fail(400, `Write how much you sent back, up to ${order.amount} BDT. Write 0 if nothing was sent back.`);
+    if (!amount && req.body.remove) fail(400, 'To take the course away without a refund, use Remove access.');
+    if (!amount && order.status !== 'approved') fail(409, 'Approve this payment again to undo the refund.');
+    const status = req.body.remove ? 'rejected' : order.status;
+    await db.run('UPDATE orders SET refunded = ?, refunded_at = ?, status = ? WHERE id = ?', [amount, !amount ? 0 : amount === order.refunded ? order.refunded_at : Date.now(), status, order.id]);
+    if (status !== order.status) {
+      zoom.tidy(order.user_id).catch((e) => console.error('Zoom:', e.message));
+      await crmSync.changed(order.user_id);
+    }
+    res.json({ ok: true });
+  });
+
+  admin.get('/report', async (req, res) => res.json(await reports.month(req.query.month)));
+  admin.get('/report.xlsx', async (req, res) => {
+    const file = await reports.excel(req.query.month);
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="ielts-captain-${req.query.month}.xlsx"` }).send(file);
+  });
+  admin.get('/reviews', async (req, res) => res.json(await reviews.all()));
+  admin.put('/reviews/:id', async (req, res) => { await reviews.decide(Number(req.params.id) || 0, req.body.status); res.json({ ok: true }); });
+  admin.get('/batches/:id/scores', async (req, res) => { const b = await findBatch(req); res.json({ name: b.name, schedule: b.schedule, ...await scores.ofBatch(b.id) }); });
+  admin.post('/batches/:id/scores', async (req, res) => { await scores.add((await findBatch(req)).id, req.body); res.status(201).json({ ok: true }); });
+  admin.put('/scores/:id', async (req, res) => { await scores.change(req.params.id, req.body); res.json({ ok: true }); });
+  admin.delete('/scores/:id', async (req, res) => { await scores.remove(req.params.id); res.json({ ok: true }); });
+
   // The SMS code of the admin login. Changing it needs the password again, so an open screen is not enough.
   admin.get('/login-code', (req, res) => res.json({ ...adminCode.status(req.user), connected: crmSync.connected }));
   admin.post('/login-code', authLimit, async (req, res) => res.json(await adminCode.turnOn(req.user, phone(req.body, 'phone', 'Phone number'), req.body.password)));
@@ -499,8 +549,8 @@ export function createApp(db, env) {
     }
     const open = await db.get("SELECT status FROM orders WHERE user_id = ? AND course_id = ? AND status IN ('pending', 'approved')", [user.id, course.id]);
     if (open) fail(409, open.status === 'approved' ? 'This student already has this course.' : 'This student already sent a payment for this course. Approve it in Orders.');
-    const { id } = await db.run("INSERT INTO orders (user_id, course_id, batch_id, amount, method, sender_number, trx_id, status) VALUES (?, ?, ?, ?, ?, '', ?, 'approved')",
-      [user.id, course.id, batch, amount, method, trx]);
+    const { id } = await db.run("INSERT INTO orders (user_id, course_id, batch_id, amount, method, sender_number, trx_id, status, approved_at) VALUES (?, ?, ?, ?, ?, '', ?, 'approved', ?)",
+      [user.id, course.id, batch, amount, method, trx, Date.now()]);
     await crmSync.changed(user.id);
     if (req.body.sms) await paymentSms.toStudent(user.isNew ? 'added' : 'approved', user.phone, id);
     res.status(201).json({ user_id: user.id, isNew: !!user.isNew });
@@ -525,7 +575,7 @@ export function createApp(db, env) {
   admin.get('/students/:id', async (req, res) => {
     const student = await db.get("SELECT id, name, email, phone, created_at, locked FROM users WHERE id = ? AND role = 'student'", [Number(req.params.id) || 0]);
     if (!student) fail(404, 'Student not found.');
-    const orders = await db.all(`SELECT o.id, o.course_id, o.batch_id, o.amount, o.method, o.sender_number, o.trx_id, o.offer, o.status, o.created_at, c.title
+    const orders = await db.all(`SELECT o.id, o.course_id, o.batch_id, o.amount, o.method, o.sender_number, o.trx_id, o.offer, o.status, o.refunded, o.created_at, c.title
       FROM orders o JOIN courses c ON c.id = o.course_id WHERE o.user_id = ? ORDER BY o.id DESC`, [student.id]);
     const lessons = await db.all(`SELECT l.id, l.course_id, l.title, p.done_at FROM lessons l
       LEFT JOIN lesson_progress p ON p.lesson_id = l.id AND p.user_id = ?
@@ -537,6 +587,7 @@ export function createApp(db, env) {
       device: (await db.get('SELECT name, moves, moves_since FROM student_devices WHERE user_id = ?', [student.id])) || null,
       history: await activity.of(student.id),
       attendance: await attendance.of(student.id),
+      scores: await scores.of(student.id),
       courses: [...own].map(([id, o]) => ({
         id, title: o.title, order_id: o.id, batch_id: o.batch_id,
         // done_at is 0 for lessons finished before the date was kept
@@ -681,7 +732,7 @@ export function createApp(db, env) {
   admin.get('/students/:id/dashboard', async (req, res) => {
     const { id, locked } = await findStudent(req);
     const user = await db.get('SELECT * FROM users WHERE id = ?', [id]);
-    res.json({ user: publicUser(user), locked: !!locked, orders: await ordersOf({ user, cookies: {} }), attendance: await attendance.of(id) });
+    res.json({ user: publicUser(user), locked: !!locked, orders: await ordersOf({ user, cookies: {} }), attendance: await attendance.of(id), scores: await scores.of(id) });
   });
   admin.put('/students/:id/lock', async (req, res) => {
     const { id, locked } = await findStudent(req);

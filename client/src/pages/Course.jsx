@@ -2,11 +2,12 @@
 // Every section comes from Admin > Courses, and an empty one is not shown.
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FaBookOpen, FaBullseye, FaCalendarDays, FaChalkboardUser, FaCheck, FaChevronDown, FaCircleInfo, FaCirclePlay, FaCircleQuestion, FaClipboardCheck, FaClock, FaListOl, FaLock, FaUserCheck, FaUsers, FaVideo } from 'react-icons/fa6';
+import { FaBookOpen, FaBullseye, FaCalendarDays, FaChalkboardUser, FaCheck, FaChevronDown, FaCircleInfo, FaCirclePlay, FaCircleQuestion, FaClipboardCheck, FaClock, FaListOl, FaLock, FaStar, FaUserCheck, FaUsers, FaVideo } from 'react-icons/fa6';
 import { api, money, plainDay, useApi } from '../api.js';
 import { BatchChoice } from '../BatchChoice.jsx';
 import { TellMe } from '../ComingSoon.jsx';
 import { site } from '../site.js';
+import { ReviewList } from '../Reviews.jsx';
 import { useUser } from '../user.js';
 import { Loading, Problem, Rating } from '../ui.jsx';
 import { MyClass } from '../LiveClass.jsx';
@@ -209,6 +210,7 @@ export default function Course() {
             </div>
           </section>
         )}
+        {c.reviewList.length > 0 && <section><Head icon={FaStar}>What students say</Head><ReviewList list={c.reviewList} /></section>}
         {faq.length > 0 && (
           <section>
             <Head icon={FaCircleQuestion}>Common questions</Head>

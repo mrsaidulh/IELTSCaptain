@@ -129,6 +129,20 @@ const schema = (id, suffix) => [
     batch_id INT NOT NULL, starts_at BIGINT NOT NULL, user_id INT NOT NULL, PRIMARY KEY (batch_id, starts_at, user_id),
     FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  // Practice tests of a batch. correct is empty when the admin wrote the band itself.
+  `CREATE TABLE IF NOT EXISTS score_tests (
+    id ${id}, batch_id INT NOT NULL, name VARCHAR(120) NOT NULL, skill VARCHAR(20) NOT NULL, taken_on VARCHAR(10) NOT NULL,
+    FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS scores (
+    test_id INT NOT NULL, user_id INT NOT NULL, correct INT, band DECIMAL(2,1) NOT NULL, PRIMARY KEY (test_id, user_id),
+    FOREIGN KEY (test_id) REFERENCES score_tests(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  // status is pending, approved or hidden
+  `CREATE TABLE IF NOT EXISTS course_reviews (
+    id ${id}, user_id INT NOT NULL, course_id INT NOT NULL, stars INT NOT NULL, body TEXT NOT NULL,
+    status VARCHAR(10) NOT NULL DEFAULT 'pending', created_at BIGINT NOT NULL, UNIQUE (user_id, course_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE)`,
   // The privacy, terms and refund pages, once the admin has changed them (see policies.js)
   `CREATE TABLE IF NOT EXISTS policies (
     slug VARCHAR(20) PRIMARY KEY, body TEXT NOT NULL, updated_at BIGINT NOT NULL)`,
@@ -143,6 +157,10 @@ const schema = (id, suffix) => [
 
 // Columns added after the first version. Databases made before that get them at the next start.
 const ADDED = [
+  // When the payment was approved, and how much of it went back to the student
+  ['orders', 'approved_at', 'BIGINT NOT NULL DEFAULT 0'],
+  ['orders', 'refunded', 'INT NOT NULL DEFAULT 0'],
+  ['orders', 'refunded_at', 'BIGINT NOT NULL DEFAULT 0'],
   // How long before a class the students get an SMS, 0 is off
   ['batches', 'remind_minutes', 'INT NOT NULL DEFAULT 0'],
   // Where the code for the admin login goes. Empty means only the password is asked.
