@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  FaArrowUpRightFromSquare, FaBell, FaBookOpen, FaCalendarDays, FaEnvelope, FaNewspaper, FaReceipt, FaRightFromBracket, FaSpellCheck, FaTag, FaUsers,
+  FaArrowUpRightFromSquare, FaBell, FaBookOpen, FaCalendarDays, FaCircleCheck, FaClock, FaEnvelope, FaGaugeHigh, FaMoneyBillWave, FaNewspaper, FaReceipt, FaRightFromBracket, FaSpellCheck, FaTag, FaUsers,
 } from 'react-icons/fa6';
 import { api, batchLabel, day, money, plainDay, useApi } from '../api.js';
 import { attendedText, MyAttendance, Register } from '../Attendance.jsx';
@@ -15,7 +15,8 @@ const toBd = (ms) => new Date(ms + 6 * 3600_000).toISOString().slice(0, 16);
 // [column, label, input type, hint]
 const FORMS = {
   courses: {
-    one: 'course', title: (r) => r.title, sub: (r) => `${money(r.price)} · ${r.published ? (r.coming_soon ? 'locked, coming soon' : 'open') : 'hidden'}`,
+    one: 'course', title: (r) => r.title, sub: (r) => money(r.price), pic: (r) => r.image || '/images/about.webp',
+    label: (r) => (!r.published ? ['hidden', 'Hidden'] : r.coming_soon ? ['', 'Coming soon'] : ['approved', 'Open']),
     fields: [['title', 'Title'], ['slug', 'Web address name', 'text', 'Leave empty to create it from the title'],
       ['category', 'Category'], ['price', 'Price (BDT)', 'number'],
       ['duration', 'Length of the course', 'text', 'For example: 12 weeks, 36 live classes'],
@@ -66,7 +67,7 @@ const FORMS = {
       ['note', 'Short text under the title', 'text', 'Empty shows the course summary'], ['published', 'Show on website', 'checkbox']],
   },
   posts: {
-    one: 'blog post', title: (r) => r.title, sub: (r) => (r.published ? day(r.created_at) : 'Hidden'),
+    one: 'blog post', title: (r) => r.title, sub: (r) => (r.published ? day(r.created_at) : 'Hidden'), pic: (r) => r.image,
     fields: [['title', 'Title'], ['slug', 'Web address name', 'text', 'Leave empty to create it from the title'],
       ['summary', 'Short summary'], ['body', 'Text', 'area'], ['image', 'Image link', 'text', 'Starts with https:// or /images/'],
       ['published', 'Show on website', 'checkbox']],
@@ -275,7 +276,7 @@ function Manager({ table, course }) {
   const [register, setRegister] = useState(null); // the batch whose attendance is shown
   const [planned, setPlanned] = useState(null); // the batch whose class list is shown
   if (planned) return <ClassPlan id={planned} LinkBox={LinkBox} onClose={() => { setPlanned(null); reload(); }} />;
-  const { one, title, sub, link } = FORMS[table];
+  const { one, title, sub, link, pic, label } = FORMS[table];
   if (waitFor) return <WaitingList course={waitFor} people={waiting.filter((w) => w.course_id === waitFor.id)} onClose={() => setWaitFor(null)} />;
   if (register) return <Register id={register} onClose={() => setRegister(null)} />;
   if (listed) return <ClassList id={listed} onClose={() => { setListed(null); reload(); }} />;
@@ -309,7 +310,8 @@ function Manager({ table, course }) {
       <ul className="rows">
         {data.map((r) => (
           <li key={r.id}>
-            <div><b>{title(r)}</b><small>{sub(r)}</small></div>
+            {pic?.(r) && <img src={pic(r)} alt="" loading="lazy" />}
+            <div><b>{title(r)}</b>{label && <span className={`badge ${label(r)[0]}`}>{label(r)[1]}</span>}<small>{sub(r)}</small></div>
             {link && <a href={link(r)} target="_blank" rel="noreferrer">Open page</a>}
             {table === 'batches' && <button type="button" onClick={() => setPlanned(r.id)}>Classes</button>}
             {table === 'batches' && <button type="button" onClick={() => setListed(r.id)}>Students</button>}
@@ -331,6 +333,17 @@ function Manager({ table, course }) {
       </ul>
       {!data.length && <p className="state">Nothing here yet.</p>}
     </>
+  );
+}
+
+/** The first letter of a name in a circle. The colour stays the same for the same name. */
+function Person({ name, children }) {
+  const letter = [...name.trim()][0] || '?';
+  return (
+    <div className="person">
+      <span className={`face c${[...name].reduce((n, c) => n + c.codePointAt(0), 0) % 5}`} aria-hidden="true">{letter.toUpperCase()}</span>
+      <div>{children}</div>
+    </div>
   );
 }
 
@@ -602,7 +615,7 @@ function Student({ id, onClose, note }) {
           <table>
             <thead><tr><th>Course</th><th>Payment</th><th>Date</th><th>Status</th></tr></thead>
             <tbody>{orders.map((o) => (
-              <tr key={o.id}><td>{o.title}</td><td><Payment o={o} /></td><td>{day(o.created_at)}</td><td><span className={`badge ${o.status}`}>{o.status}</span></td></tr>
+              <tr key={o.id}><td>{o.title}</td><td><Payment o={o} /></td><td>{day(o.created_at)}</td><td><span className={`badge ${o.status}`}>{STATUS[o.status]}</span></td></tr>
             ))}</tbody>
           </table>
         </div>
@@ -627,7 +640,7 @@ function Students() {
     <>
       <button type="button" className="btn red" onClick={() => setAdding(true)}>Add a student</button>
       <Table url="/admin/students" head={['Student', 'Batch', 'Attendance', 'Last login', 'Class device', 'Courses', 'Lessons finished', 'Joined']} row={(s) => [
-        <><button type="button" className="as-link" onClick={() => setOpen({ id: s.id })}>{s.name}</button>{!!s.locked && <> <span className="badge rejected">Locked</span></>}<small>{s.phone}</small><small>{s.email}</small></>,
+        <Person name={s.name}><button type="button" className="as-link" onClick={() => setOpen({ id: s.id })}>{s.name}</button>{!!s.locked && <> <span className="badge rejected">Locked</span></>}<small>{s.phone}</small><small>{s.email}</small></Person>,
         s.batches ? s.batches.split(',').map((b) => <small key={b}>{b}</small>) : '-',
         s.classes ? attendedText(s.attended, s.classes) : '-',
         s.last_login ? clock(s.last_login) : '-',
@@ -640,9 +653,76 @@ function Students() {
   );
 }
 
-function Orders() {
-  const orders = useApi('/admin/orders');
-  const of = (status) => (orders.data || []).filter((o) => o.status === status);
+/** Numbers at the top of a page: [icon, colour, number, text] */
+const Figures = ({ list }) => (
+  <ul className="figures">
+    {list.map(([Icon, colour, number, text]) => <li key={text}><span className={`ico ${colour}`}><Icon aria-hidden="true" /></span><div><b>{number}</b>{text}</div></li>)}
+  </ul>
+);
+const STATUS = { pending: 'Waiting', approved: 'Approved', rejected: 'Rejected' };
+const withStatus = (orders, status) => (orders.data || []).filter((o) => o.status === status);
+const total = (list) => money(list.reduce((sum, o) => sum + o.amount, 0));
+
+/** The first page: what needs work today */
+function Overview({ orders, go }) {
+  const { user } = useUser();
+  const students = useApi('/admin/students').data;
+  const timetable = useApi('/admin/timetable').data;
+  const waiting = useApi('/admin/waiting').data || [];
+  if (orders.error) return <Problem error={orders.error} />;
+  if (!orders.data || !students || !timetable) return <Loading />;
+  const pending = withStatus(orders, 'pending');
+  const next = timetable.batches.filter((b) => !b.over && b.nextAt).sort((a, b) => a.nextAt - b.nextAt);
+  const noLink = next.filter((b) => !b.hasLink).length;
+  const hour = Number(toBd(Date.now()).slice(11, 13));
+  return (
+    <>
+      <div className="hello">
+        <h2>{hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, {user.name}</h2>
+        <p>{pending.length ? `${pending.length} payment${pending.length > 1 ? 's are' : ' is'} waiting for your approval.` : 'No payment is waiting for you.'}{noLink > 0 && ` ${noLink} batch${noLink > 1 ? 'es have' : ' has'} no Zoom link yet.`}</p>
+        <div>
+          <button type="button" onClick={() => go('Orders')}>See orders</button>
+          <button type="button" onClick={() => go('Batches')}>See batches</button>
+        </div>
+      </div>
+      <Figures list={[
+        [FaClock, 'amber', pending.length, 'Payments to approve'],
+        [FaMoneyBillWave, 'green', total(withStatus(orders, 'approved')), 'Total of approved orders'],
+        [FaUsers, 'violet', students.length, 'Student accounts'],
+        [FaBell, 'red', waiting.length, 'Waiting for a locked course'],
+      ]} />
+      <div className="two">
+        <div className="card">
+          <div className="card-head"><h3>Next classes</h3><button type="button" className="as-link" onClick={() => go('Batches')}>All batches</button></div>
+          {!next.length && <p>No classes are planned.</p>}
+          <ul className="mini">
+            {next.slice(0, 5).map((b) => (
+              <li key={b.id}>
+                <span className="ico violet"><FaCalendarDays aria-hidden="true" /></span>
+                <div><b>{b.name}, {b.course}</b><small>{clock(b.nextAt)}</small></div>
+                <span className={`badge ${b.hasLink ? 'approved' : 'rejected'}`}>{b.hasLink ? 'Zoom ready' : 'No Zoom link'}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="card">
+          <div className="card-head"><h3>Latest orders</h3><button type="button" className="as-link" onClick={() => go('Orders')}>All orders</button></div>
+          {!orders.data.length && <p>No orders yet.</p>}
+          <ul className="mini">
+            {orders.data.slice(0, 5).map((o) => (
+              <li key={o.id}>
+                <Person name={o.name}><b>{o.name}</b><small>{o.title}, {money(o.amount)}</small></Person>
+                <span className={`badge ${o.status}`}>{STATUS[o.status]}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Orders({ orders }) {
   const [problem, setProblem] = useState('');
   const batches = useApi('/admin/batches').data || [];
   const move = async (id, batch_id, reload) => {
@@ -655,11 +735,11 @@ function Orders() {
   return (
     <>
       {orders.data && (
-        <ul className="figures">
-          <li className={of('pending').length ? 'now' : ''}><b>{of('pending').length}</b>Waiting for your approval</li>
-          <li><b>{of('approved').length}</b>Approved orders</li>
-          <li><b>{money(of('approved').reduce((sum, o) => sum + o.amount, 0))}</b>Total of approved orders</li>
-        </ul>
+        <Figures list={[
+          [FaClock, 'amber', withStatus(orders, 'pending').length, 'Waiting for your approval'],
+          [FaCircleCheck, 'violet', withStatus(orders, 'approved').length, 'Approved orders'],
+          [FaMoneyBillWave, 'green', total(withStatus(orders, 'approved')), 'Total of approved orders'],
+        ]} />
       )}
       <div className="card notices">
         <CrmStatus />
@@ -667,14 +747,14 @@ function Orders() {
       </div>
       {problem && <p className="note bad" role="alert">{problem}</p>}
       <Table from={orders} head={['Student', 'Course', 'Payment', 'Date', 'Status', 'Action']} row={(o, reload) => [
-        <><b>{o.name}</b><small>{o.email}</small><small>{o.phone}</small></>,
+        <Person name={o.name}><b>{o.name}</b><small>{o.email}</small><small>{o.phone}</small></Person>,
         <>
           {o.title}
           <BatchPick order={o.id} course={o.course_id} value={o.batch_id} name={o.name} batches={batches} onMove={(id, batch) => move(id, batch, reload)} />
         </>,
         <Payment o={o} />,
         day(o.created_at),
-        <span className={`badge ${o.status}`}>{o.status}</span>,
+        <span className={`badge ${o.status}`}>{STATUS[o.status]}</span>,
         <div className="row-actions">
           {o.status !== 'approved' && <button type="button" onClick={() => set(o.id, 'approved', reload)}>Approve</button>}
           {o.status !== 'rejected' && <button type="button" className="danger" onClick={() => set(o.id, 'rejected', reload)}>{o.status === 'approved' ? 'Remove access' : 'Reject'}</button>}
@@ -759,12 +839,13 @@ function Batches() {
 }
 
 const TABS = {
-  Orders: { icon: FaReceipt, about: 'Check each Transaction ID in your bKash or Nagad app before you approve it.', show: () => <Orders /> },
+  Dashboard: { icon: FaGaugeHigh, about: 'What needs your attention today.', show: (p) => <Overview {...p} /> },
+  Orders: { icon: FaReceipt, about: 'Check each Transaction ID in your bKash or Nagad app before you approve it.', show: (p) => <Orders {...p} /> },
   Courses: { icon: FaBookOpen, about: 'What you teach, the price and whether admission is open.', show: () => <Manager table="courses" /> },
   Offers: { icon: FaTag, about: 'Special prices for people who came to a webinar.', show: () => <Manager table="offers" /> },
   Batches: { icon: FaCalendarDays, about: 'Class times, Zoom links, students and attendance.', show: () => <Batches /> },
   Students: { icon: FaUsers, about: 'Accounts, batches, logins and class devices.', show: () => <Students /> },
-  Messages: { icon: FaEnvelope, about: 'What visitors wrote on the contact page.', show: () => <Table url="/admin/messages" head={['From', 'Message', 'Date']} row={(m) => [<><b>{m.name}</b><small>{m.email}</small><small>{m.phone}</small></>, <span className="prose">{m.message}</span>, day(m.created_at)]} /> },
+  Messages: { icon: FaEnvelope, about: 'What visitors wrote on the contact page.', show: () => <Table url="/admin/messages" head={['From', 'Message', 'Date']} row={(m) => [<Person name={m.name}><b>{m.name}</b><small>{m.email}</small><small>{m.phone}</small></Person>, <span className="prose">{m.message}</span>, day(m.created_at)]} /> },
   Blog: { icon: FaNewspaper, about: 'Articles on your website.', show: () => <Manager table="posts" /> },
   Vocabulary: { icon: FaSpellCheck, about: 'Words on the vocabulary page.', show: () => <Manager table="vocabulary" /> },
   Subscribers: { icon: FaBell, about: 'People who left their email address.', show: () => <Table url="/admin/subscribers" head={['Email', 'Date']} row={(s) => [s.email, day(s.created_at)]} /> },
@@ -772,7 +853,10 @@ const TABS = {
 
 export default function Admin() {
   const { user, setUser } = useUser();
-  const [tab, setTab] = useState('Orders');
+  const [tab, setTab] = useState('Dashboard');
+  const orders = useApi('/admin/orders');
+  const pending = withStatus(orders, 'pending').length;
+  const go = (name) => { setTab(name); orders.reload(); window.scrollTo(0, 0); };
   const logout = async () => { await api('/logout', 'POST'); setUser(null); };
   const { about, show } = TABS[tab];
   return (
@@ -781,18 +865,18 @@ export default function Admin() {
         <a href="/" className="side-logo"><img src="/images/logo.webp" alt="IELTS Captain" /></a>
         <nav aria-label="Admin sections">
           {Object.entries(TABS).map(([name, { icon: Icon }]) => (
-            <button key={name} type="button" aria-current={name === tab} onClick={() => { setTab(name); window.scrollTo(0, 0); }}><Icon aria-hidden="true" />{name}</button>
+            <button key={name} type="button" aria-current={name === tab} onClick={() => go(name)}><Icon aria-hidden="true" />{name}{name === 'Orders' && pending > 0 && <i>{pending}<span className="sr"> waiting</span></i>}</button>
           ))}
         </nav>
       </aside>
       <div className="admin-main">
         <header className="topbar">
           <div><h1>{tab}</h1><p>{about}</p></div>
-          <span className="who">{user.name}</span>
+          <div className="who"><Person name={user.name}>{user.name}</Person></div>
           <a href="/" target="_blank" rel="noreferrer"><FaArrowUpRightFromSquare aria-hidden="true" />View website</a>
           <button type="button" onClick={logout}><FaRightFromBracket aria-hidden="true" />Log out</button>
         </header>
-        <section key={tab} className="admin">{show()}</section>
+        <section key={tab} className="admin">{show({ orders, go })}</section>
       </div>
     </div>
   );
