@@ -25,6 +25,7 @@ function ClassForm({ batch, topics, row, onClose }) {
       <Field label="Date and time (Bangladesh time)" name="starts" type="datetime-local" required defaultValue={row.starts_at ? toInput(row.starts_at) : ''} />
       <Field label="Length (minutes)" name="minutes" type="number" min="15" max="600" required defaultValue={row.minutes || batch.class_minutes || 90} />
       <Field label="Different Zoom link for this class" name="join_url" type="url" defaultValue={row.join_url || ''} hint="Leave empty to use the link of the batch" />
+      {row.id && <label className="check"><input type="checkbox" name="tell" value="1" defaultChecked /> If the date or time changes, tell the students by SMS</label>}
       {topic !== '0' && <label className="check"><input type="checkbox" name="same_topic" value="1" /> Use this link for all coming classes of this topic</label>}
       <Result form={f} />
       <div className="actions">
@@ -41,6 +42,7 @@ export function ClassPlan({ id, onClose, LinkBox }) {
   const [cancelling, setCancelling] = useState(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  const [tell, setTell] = useState(true);
   const run = async (...call) => {
     setBusy(true);
     try { await api(...call); setProblem(''); } catch (e) { setProblem(e.message); }
@@ -55,7 +57,8 @@ export function ClassPlan({ id, onClose, LinkBox }) {
   if (row) return <ClassForm batch={b} topics={topics} row={row} onClose={(text) => { setRow(null); if (text !== undefined) { setProblem(text); reload(); } }} />;
   const make = () => run(`/admin/batches/${id}/plan`, 'POST');
   const again = () => window.confirm('Make the coming classes again from the topics and the class days? Dates you moved by hand go back to the class days. Finished, cancelled and extra classes stay.') && make();
-  const cancel = (c, shift) => run(`/admin/planned/${c.id}/cancel`, 'PUT', { cancelled: true, shift });
+  const cancel = (c, shift) => run(`/admin/planned/${c.id}/cancel`, 'PUT', { cancelled: true, shift, tell });
+  const bringBack = (c) => run(`/admin/planned/${c.id}/cancel`, 'PUT', { cancelled: false, tell: window.confirm(`Tell the students by SMS that ${c.name} is on again? Cancel brings the class back without an SMS.`) });
   return (
     <>
       {back}
@@ -80,7 +83,7 @@ export function ClassPlan({ id, onClose, LinkBox }) {
               {c.cancelled ? <span className="badge rejected">No class</span> : c.over ? <span className="badge">Finished</span>
                 : !(c.join_url || b.join_url) ? <span className="badge rejected">No link</span>
                   : c.open ? <span className="badge approved">Open now</span> : <span className="badge approved">{c.join_url ? 'Own link' : 'Batch link'}</span>}
-              {!c.over && (c.cancelled ? <button type="button" disabled={busy} onClick={() => run(`/admin/planned/${c.id}/cancel`, 'PUT', { cancelled: false })}>Bring back</button> : (
+              {!c.over && (c.cancelled ? <button type="button" disabled={busy} onClick={() => bringBack(c)}>Bring back</button> : (
                 <>
                   <button type="button" onClick={() => setRow(c)}>Change</button>
                   <button type="button" className="danger" onClick={() => setCancelling(cancelling === c.id ? null : c.id)}>Cancel class</button>
@@ -89,6 +92,7 @@ export function ClassPlan({ id, onClose, LinkBox }) {
               {cancelling === c.id && (
                 <div className="cancel-class note warn">
                   <p>{c.topic_id ? `What should happen to ${c.name}?` : `Cancel ${c.name}?`}</p>
+                  <label className="check"><input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} /> Tell the students by SMS that there is no class on this day</label>
                   <div className="row-actions">
                     {c.topic_id > 0 && <button type="button" disabled={busy} onClick={() => cancel(c, true)}>Teach it in the next class, and move the later topics</button>}
                     <button type="button" disabled={busy} onClick={() => cancel(c, false)}>{c.topic_id ? 'Leave it out' : 'Yes, cancel it'}</button>

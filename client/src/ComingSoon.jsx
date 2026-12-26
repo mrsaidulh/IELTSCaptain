@@ -17,6 +17,7 @@ export function TellMe({ slug }) {
           <Field label="Mobile number" name="phone" type="tel" required maxLength="20" autoComplete="tel" defaultValue={user?.phone} />
           <Result form={f} />
           <button className="btn red wide" disabled={f.busy}>Tell me when it opens</button>
+          <p className="small-note">We use your number only to contact you, as our <a href="/privacy" target="_blank">Privacy Policy</a> says.</p>
         </form>
       )}
     </div>

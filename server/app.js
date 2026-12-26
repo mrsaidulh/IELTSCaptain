@@ -16,6 +16,9 @@ import { createDevices, deviceName } from './devices.js';
 import { createPasswordReset } from './passwordReset.js';
 import { createZoom, meetingId } from './zoom.js';
 import { createPaymentSms } from './paymentSms.js';
+import { BEFORE, createReminders } from './reminders.js';
+import { createAdminCode } from './adminCode.js';
+import { createPolicies } from './policies.js';
 import { isDuplicate, isInUse } from './db.js';
 import { createSeo } from './seo.js';
 import { exportContent, importContent } from './content.js';
@@ -34,6 +37,10 @@ export function createApp(db, env) {
   const crmSync = createCrmSync(db, env, crm);
   const paymentSms = createPaymentSms(db, crmSync);
   const passwordReset = createPasswordReset(db, env, crmSync.sendResetCode);
+  const adminCode = createAdminCode(db, env, crmSync.sendResetCode);
+  const policies = createPolicies(db);
+  const reminders = createReminders(db, paymentSms);
+  if (crmSync.connected) setInterval(() => reminders.due().catch((e) => console.error('Reminders:', e.message)), 60_000).unref();
   const zoom = createZoom(db, env);
   const app = express();
   app.set('trust proxy', Number(env.TRUST_PROXY || 0));
@@ -168,8 +175,10 @@ export function createApp(db, env) {
       await activity.log(req, user, 'locked');
       fail(403, 'Your account is locked. Please contact us.');
     }
+    if (adminCode.needed(user)) return res.json(await adminCode.login(user));
     await signIn(req, res, user, 'login');
   });
+  app.post('/api/login/code', authLimit, async (req, res) => signIn(req, res, await adminCode.finishLogin(req.body), 'login'));
 
   app.post('/api/forgot', authLimit, async (req, res) => {
     const mail = email(req.body);
@@ -301,6 +310,7 @@ export function createApp(db, env) {
   app.get('/api/posts/:slug', async (req, res) => {
     res.json((await db.get('SELECT * FROM posts WHERE slug = ? AND published = 1', [req.params.slug])) || fail(404, 'Post not found.'));
   });
+  app.get('/api/policies/:slug', async (req, res) => res.json((await policies.get(req.params.slug)) || fail(404, 'Page not found.')));
   app.get('/api/vocabulary', async (req, res) => res.json(await db.all('SELECT * FROM vocabulary ORDER BY word')));
 
   app.post('/api/contact', formLimit, async (req, res) => {
@@ -439,6 +449,15 @@ export function createApp(db, env) {
     }
     res.json({ ok: true });
   });
+  // The SMS code of the admin login. Changing it needs the password again, so an open screen is not enough.
+  admin.get('/login-code', (req, res) => res.json({ ...adminCode.status(req.user), connected: crmSync.connected }));
+  admin.post('/login-code', authLimit, async (req, res) => res.json(await adminCode.turnOn(req.user, phone(req.body, 'phone', 'Phone number'), req.body.password)));
+  admin.post('/login-code/confirm', authLimit, async (req, res) => { await adminCode.confirm(req.user, req.body); res.json({ ok: true }); });
+  admin.post('/login-code/off', authLimit, async (req, res) => { await adminCode.turnOff(req.user, req.body.password); res.json({ ok: true }); });
+
+  admin.get('/policies', async (req, res) => res.json(await policies.all()));
+  admin.put('/policies/:slug', async (req, res) => { await policies.save(req.params.slug, text(req.body, 'body', { max: 20_000, label: 'Text' })); res.json({ ok: true }); });
+
   admin.get('/alerts', async (req, res) => res.json(await paymentSms.status()));
   admin.put('/alerts', async (req, res) => {
     await paymentSms.setPhone(req.body.phone ? phone(req.body, 'phone', 'Phone number') : '');
@@ -554,6 +573,7 @@ export function createApp(db, env) {
     const running = rows.filter((b) => !isOver(b));
     res.json({
       zoom: zoom.connected,
+      sms: crmSync.connected,
       batches: rows.map((b) => ({
         ...b, ...classState(b), over: isOver(b), hasLink: !!linkOf(b), nextName: currentClass(b)?.name || '',
         classes: b.classes.filter((c) => !c.cancelled).length,
@@ -569,6 +589,13 @@ export function createApp(db, env) {
     await db.run('UPDATE batches SET join_url = ? WHERE id = ?', [url, b.id]);
     linkChanged(b.id).catch((e) => console.error('Zoom:', e.message));
     res.json({ ok: true, problem: await readyLink(url) });
+  });
+  admin.put('/batches/:id/remind', async (req, res) => {
+    const { id } = await findBatch(req);
+    const minutes = Number(req.body.minutes);
+    if (!BEFORE.includes(minutes)) fail(400, 'Please choose a time from the list.');
+    await db.run('UPDATE batches SET remind_minutes = ? WHERE id = ?', [minutes, id]);
+    res.json({ ok: true });
   });
   const findBatch = (req) => plan.load(Number(req.params.id) || 0);
 
@@ -590,10 +617,17 @@ export function createApp(db, env) {
     res.json({ ok: true, problem: await readyLink(url) });
   };
   admin.post('/batches/:id/planned', async (req, res) => { const b = await findBatch(req); await attendance.update(); await saved(res, await plan.add(b.id, req.body)); });
-  admin.put('/planned/:id', async (req, res) => { await attendance.update(); await saved(res, await plan.change(Number(req.params.id) || 0, req.body)); });
+  admin.put('/planned/:id', async (req, res) => {
+    await attendance.update();
+    const r = await plan.change(Number(req.params.id) || 0, req.body);
+    if (req.body.tell && r.startsAt !== r.oldStart) await reminders.tell('moved', r.before, r.startsAt, r.oldStart);
+    await saved(res, r);
+  });
   admin.put('/planned/:id/cancel', async (req, res) => {
     await attendance.update();
-    await plan.cancel(Number(req.params.id) || 0, { cancelled: !!req.body.cancelled, shift: !!req.body.shift });
+    const cancelled = !!req.body.cancelled;
+    const r = await plan.cancel(Number(req.params.id) || 0, { cancelled, shift: !!req.body.shift });
+    if (req.body.tell && r.changed) await reminders.tell(cancelled ? 'cancelled' : 'back', r.batch, r.startsAt);
     res.json({ ok: true });
   });
   // What the student would miss in another batch, to ask before moving them

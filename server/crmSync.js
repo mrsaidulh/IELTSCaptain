@@ -89,6 +89,7 @@ export function createCrmSync(db, env, crmUrl) {
     flush,
     connected: !!key,
     sendPaymentSms: (sms) => post('/payment-sms', sms),
+    sendClassSms: (sms) => post('/class-sms', sms),
     /** The CRM has the SMS gateway. On this computer it only pretends, so the code is written here instead. */
     async sendResetCode(phone, code, purpose = 'password') {
       if (!key) throw new Error('CRM_SYNC_KEY is not set, so no SMS can be sent');

@@ -67,6 +67,13 @@ function nextClass(b, now) {
   return null;
 }
 
+/** When the classes start that begin after one moment and not later than another */
+export function startsBetween(b, after, until) {
+  if (hasList(b)) return planned(b).map((c) => c.starts_at).filter((s) => s > after && s <= until);
+  if (!days(b).length || !b.class_time) return [];
+  return nextDates(b, after, 7).filter((s) => s <= until && (!b.ends_on || today(s) <= b.ends_on));
+}
+
 /** The classes by the timetable that ended after `from` and not later than `to`, as { start, end } */
 export function classesEnded(b, from, to) {
   if (hasList(b)) return planned(b).filter((c) => classEnd(c) > from && classEnd(c) <= to).map((c) => ({ start: c.starts_at, end: classEnd(c), title: c.name, topic_id: c.topic_id }));

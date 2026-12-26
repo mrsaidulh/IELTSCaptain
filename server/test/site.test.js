@@ -8,6 +8,7 @@ import { createSeo } from '../seo.js';
 import { fixSamples } from '../fixSamples.js';
 import { STUDENTS, addTestStudents, freshBackup, look, makeClassLists, removeStudents } from '../testData.js';
 import { classState, scheduleText } from '../classTime.js';
+import { createReminders } from '../reminders.js';
 
 const env = {
   NODE_ENV: 'test', JWT_SECRET: 'x'.repeat(40), ADMIN_EMAIL: 'boss@example.com',
@@ -1059,6 +1060,170 @@ test('a locked course is shown but cannot be bought, and people who wait reach t
   // Locked again: a student who paid keeps it
   await boss('PUT', `/admin/courses/${id}`, { ...row, slug: 'locked-course' });
   assert.deepEqual([(await s('GET', '/courses/locked-course')).data.owned, (await s('GET', '/courses/locked-course')).data.lessons[0].content], [true, 'secret-notes']);
+});
+
+/** The website with a CRM that writes down the SMS it is asked for */
+async function withSms(t) {
+  const sms = [];
+  const state = { up: true };
+  const crm = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; }).on('end', () => {
+      if (!state.up) return res.writeHead(502).end('{}');
+      if (req.url.endsWith('-sms')) sms.push({ path: req.url.split('/').pop(), ...JSON.parse(body) });
+      return res.end('{}');
+    });
+  }).listen(0);
+  await new Promise((r) => crm.once('listening', r));
+  const site = createApp(db, { ...env, CRM_SYNC_KEY: 'k'.repeat(40), CRM_SYNC_URL: `http://localhost:${crm.address().port}` }).listen(0);
+  await new Promise((r) => site.once('listening', r));
+  t.after(() => { site.close(); crm.close(); });
+  const visitor = () => {
+    let cookie = '';
+    return async (method, url, body, own) => {
+      const r = await fetch(`http://localhost:${site.address().port}/api${url}`, { method, headers: { 'Content-Type': 'application/json', cookie: own || cookie }, body: body && JSON.stringify(body) });
+      const set = r.headers.get('set-cookie');
+      if (set) cookie = set.split(';')[0];
+      return { status: r.status, data: await r.json(), cookie: !!set };
+    };
+  };
+  return { sms, state, visitor, pause: () => new Promise((r) => setTimeout(r, 250)) };
+}
+
+test('students get one reminder before each class, and hear when a class is cancelled or moved', async (t) => {
+  const { sms, visitor, pause } = await withSms(t);
+  const boss = visitor();
+  await boss('POST', '/login', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+  const course = (await boss('POST', '/admin/courses', { title: 'Remind Course', price: 100, published: true })).data.id;
+  await boss('POST', '/admin/topics', { course_id: course, title: 'Skimming', classes: 2, position: 1 });
+  const batch = { course_id: course, name: 'M1', starts_on: '2097-01-05', class_days: '6', class_time: '19:00', class_minutes: 90, published: true };
+  const { id } = (await boss('POST', '/admin/batches', batch)).data;
+  const join = async (mail, tel) => {
+    const s = visitor();
+    await s('POST', '/register', { name: 'R', email: mail, phone: tel, password: 'password123' });
+    const order = (await s('POST', '/orders', pay(course, `REM${tel}`, { batch_id: id }))).data.id;
+    await boss('PUT', `/admin/orders/${order}`, { status: 'approved' });
+    return (await s('GET', '/me')).data.user.id;
+  };
+  const one = await join('rem1@example.com', '01766000001');
+  await join('rem2@example.com', '01766000002');
+  await pause();
+  sms.length = 0;
+
+  // The clock is ours here
+  const sent = [];
+  const reminders = createReminders(db, { classNews: async (kind, phones, about, until) => { for (const p of phones) sent.push([kind, p, about.batch, about.startsAt, until]); } });
+  const start = Date.parse('2097-01-05T19:00:00+06:00');
+  const MIN = 60_000;
+  await reminders.due(start - 30 * MIN);
+  assert.equal(sent.length, 0, 'off until the admin switches it on');
+  assert.equal((await boss('PUT', `/admin/batches/${id}/remind`, { minutes: 45 })).status, 400);
+  assert.equal((await visitor()('PUT', `/admin/batches/${id}/remind`, { minutes: 60 })).status, 401);
+  await boss('PUT', `/admin/batches/${id}/remind`, { minutes: 60 });
+  await boss('PUT', `/admin/batches/${id}`, batch); // saving the batch keeps the reminder on
+  await reminders.due(start - 61 * MIN);
+  assert.equal(sent.length, 0, 'not too early');
+  await Promise.all([reminders.due(start - 60 * MIN), reminders.due(start - 60 * MIN)]);
+  await reminders.due(start - 20 * MIN);
+  assert.deepEqual(sent, [['reminder', '01766000001', 'M1', start, start], ['reminder', '01766000002', 'M1', start, start]]);
+  await reminders.due(start + 5 * MIN);
+  assert.equal(sent.length, 2, 'not after the start');
+  await boss('PUT', `/admin/students/${one}/lock`, { locked: true });
+  await reminders.due(start + 7 * 24 * 60 * MIN - 30 * MIN); // the next week, without a class list
+  assert.deepEqual(sent.slice(2).map((s) => s[1]), ['01766000002'], 'not to a locked student');
+  await boss('PUT', `/admin/students/${one}/lock`, { locked: false });
+
+  // With a class list: cancel, bring back and move
+  await boss('POST', `/admin/batches/${id}/plan`);
+  const classes = (await boss('GET', `/admin/batches/${id}/plan`)).data.classes;
+  const news = async () => { await pause(); return sms.splice(0).map((m) => [m.path, m.kind, m.phone, m.startsAt, m.oldStart]); };
+  await boss('PUT', `/admin/planned/${classes[1].id}/cancel`, { cancelled: true });
+  assert.deepEqual(await news(), [], 'only when the admin asks for it');
+  await boss('PUT', `/admin/planned/${classes[1].id}/cancel`, { cancelled: false, tell: true });
+  assert.deepEqual((await news()).map((n) => n[1]), ['back', 'back']);
+  await boss('PUT', `/admin/planned/${classes[0].id}/cancel`, { cancelled: true, tell: true });
+  assert.deepEqual(await news(), ['01766000001', '01766000002'].map((p) => ['class-sms', 'cancelled', p, classes[0].starts_at, undefined]));
+  sent.length = 0;
+  await db.run('DELETE FROM class_reminders');
+  await reminders.due(start - 30 * MIN);
+  assert.equal(sent.length, 0, 'no reminder for a cancelled class');
+  const edit = { topic_id: classes[1].topic_id, minutes: 90, tell: '1' };
+  await boss('PUT', `/admin/planned/${classes[1].id}`, { ...edit, starts: '2097-01-12T19:00' });
+  assert.deepEqual(await news(), [], 'the same time is no news');
+  await boss('PUT', `/admin/planned/${classes[1].id}`, { ...edit, starts: '2097-01-12T20:00' });
+  assert.deepEqual((await news())[0], ['class-sms', 'moved', '01766000001', classes[1].starts_at + 60 * MIN, classes[1].starts_at]);
+});
+
+test('a class SMS that is too late is not sent', async (t) => {
+  await db.run('INSERT INTO sms_queue (kind, body, created_at, expires_at) VALUES (?, ?, ?, ?)', ['class', '{"kind":"reminder","phone":"late"}', Date.now(), Date.now() - 1000]);
+  await db.run('INSERT INTO sms_queue (kind, body, created_at, expires_at) VALUES (?, ?, ?, ?)', ['class', '{"kind":"reminder","phone":"intime"}', Date.now(), Date.now() + 60_000]);
+  const { sms, pause } = await withSms(t);
+  await pause();
+  assert.deepEqual(sms.map((m) => m.phone), ['intime']);
+});
+
+test('the admin login asks for a code by SMS once the owner switched it on', async (t) => {
+  const { sms, state, visitor } = await withSms(t);
+  const secret = { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD };
+  const again = () => db.run('UPDATE admin_codes SET sent_at = 0, sent_count = 0'); // a minute later
+  const boss = visitor();
+  assert.equal((await boss('POST', '/login', secret)).data.user.role, 'admin');
+  assert.deepEqual((await boss('GET', '/admin/login-code')).data, { on: false, phone: '', connected: true });
+  assert.equal((await visitor()('POST', '/admin/login-code', {})).status, 401);
+  assert.equal((await boss('POST', '/admin/login-code', { phone: '01888000009', password: 'no' })).status, 403);
+  const setup = (await boss('POST', '/admin/login-code', { phone: '01888000009', password: secret.password })).data;
+  assert.deepEqual([sms.at(-1).phone, sms.at(-1).purpose], ['01888000009', 'admin']);
+  assert.equal((await boss('GET', '/admin/login-code')).data.on, false, 'only after the first code is right');
+  assert.equal((await boss('POST', '/admin/login-code/confirm', { ticket: setup.ticket, code: '000000x' })).status, 400);
+  assert.equal((await visitor()('POST', '/login/code', { ticket: setup.ticket, code: sms.at(-1).code })).status, 400, 'this ticket is not for the login');
+  assert.equal((await boss('POST', '/admin/login-code/confirm', { ticket: setup.ticket, code: sms.at(-1).code })).status, 200);
+  assert.deepEqual((await boss('GET', '/admin/login-code')).data, { on: true, phone: '********009', connected: true });
+
+  await again();
+  const v = visitor();
+  assert.equal((await v('POST', '/login', { ...secret, password: 'wrong-one' })).status, 401);
+  const count = sms.length;
+  const step = await v('POST', '/login', secret);
+  assert.deepEqual([step.status, step.cookie, step.data.user, step.data.phone, sms.length], [200, false, undefined, '********009', count + 1]);
+  assert.equal(JSON.stringify(step.data).includes(sms.at(-1).code), false);
+  assert.equal((await v('GET', '/admin/orders')).status, 401);
+  assert.equal((await v('GET', '/admin/orders', undefined, `session=${step.data.ticket}`)).status, 401, 'the ticket is not a session');
+  assert.equal((await v('POST', '/login', secret)).status, 200, 'pressed twice: the first code still works');
+  assert.equal(sms.length, count + 1);
+  const wrong = sms.at(-1).code === '111111' ? '222222' : '111111';
+  assert.equal((await v('POST', '/login/code', { ticket: step.data.ticket, code: wrong })).status, 400);
+  assert.equal((await v('POST', '/login/code', { ticket: step.data.ticket, code: sms.at(-1).code })).data.user.role, 'admin');
+  assert.equal((await v('GET', '/admin/orders')).status, 200);
+  assert.equal((await visitor()('POST', '/login/code', { ticket: step.data.ticket, code: sms.at(-1).code })).status, 400, 'a code works once');
+
+  await again();
+  state.up = false;
+  assert.equal((await visitor()('POST', '/login', secret)).status, 502);
+  state.up = true;
+  assert.equal((await visitor()('POST', '/login', secret)).status, 429, 'a code that was not sent does not count');
+  await again();
+  const last = (await visitor()('POST', '/login', secret)).data;
+  for (let i = 0; i < 5; i++) await visitor()('POST', '/login/code', { ticket: last.ticket, code: wrong });
+  assert.equal((await visitor()('POST', '/login/code', { ticket: last.ticket, code: sms.at(-1).code })).status, 400, 'five guesses');
+  const s = visitor();
+  assert.ok((await s('POST', '/register', { name: 'S', email: 'nocode@example.com', phone: '01766000009', password: 'password123' })).cookie, 'students are not asked');
+  assert.equal((await boss('POST', '/admin/login-code/off', { password: 'no' })).status, 403);
+  assert.equal((await boss('POST', '/admin/login-code/off', { password: secret.password })).status, 200);
+  assert.equal((await visitor()('POST', '/login', secret)).data.user.role, 'admin');
+});
+
+test('the policy pages have a text, and the admin can change it', async () => {
+  const v = client(), boss = client();
+  await boss('POST', '/login', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+  assert.match((await v('GET', '/policies/refund')).data.body, /first class/);
+  assert.equal((await v('GET', '/policies/toString')).status, 404);
+  assert.equal((await v('PUT', '/admin/policies/refund', { body: 'x' })).status, 401);
+  for (const body of ['One', 'Two']) assert.equal((await boss('PUT', '/admin/policies/refund', { body })).status, 200);
+  assert.equal((await v('GET', '/policies/refund')).data.body, 'Two');
+  assert.deepEqual((await boss('GET', '/admin/policies')).data.map((p) => p.slug), ['refund', 'terms', 'privacy']);
+  const seo = createSeo(db, env);
+  assert.deepEqual([(await seo.info('/refund')).status, (await seo.info('/refund')).hidden], [200, undefined]);
+  await db.run('DELETE FROM policies');
 });
 
 test('all students can be replaced by test students, and courses and the admin stay', async () => {

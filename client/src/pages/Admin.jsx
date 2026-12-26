@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import {
-  FaArrowUpRightFromSquare, FaBell, FaBookOpen, FaCalendarDays, FaCircleCheck, FaClock, FaEnvelope, FaGaugeHigh, FaMoneyBillWave, FaNewspaper, FaReceipt, FaRightFromBracket, FaSpellCheck, FaTag, FaUsers,
+  FaArrowUpRightFromSquare, FaBell, FaBookOpen, FaCalendarDays, FaCircleCheck, FaClock, FaEnvelope, FaFileLines, FaGaugeHigh, FaGear, FaMoneyBillWave, FaNewspaper, FaReceipt, FaRightFromBracket, FaSpellCheck, FaTag, FaUsers,
 } from 'react-icons/fa6';
 import { api, batchLabel, day, money, plainDay, useApi } from '../api.js';
 import { attendedText, MyAttendance, Register } from '../Attendance.jsx';
+import { Policies, Settings } from '../AdminSettings.jsx';
 import { ClassPlan } from '../ClassPlan.jsx';
 import { CopyCourses } from '../CopyCourses.jsx';
 import { courseDraft } from '../courseDraft.js';
@@ -390,7 +391,7 @@ function PaymentAlerts() {
   if (!data?.connected) return null; // the CRM sends the SMS, and CrmStatus already says it is not connected
   return (
     <>
-      {data.failed > 0 && <p className="note bad">{data.failed} payment SMS could not be sent this week. Check your SMS balance in the CRM.</p>}
+      {data.failed > 0 && <p className="note bad">{data.failed} SMS could not be sent this week. Check your SMS balance in the CRM.</p>}
       {editing ? (
         <form className="inline-form" onSubmit={f.onSubmit}>
           <Field label="Your mobile number" name="phone" type="tel" defaultValue={data.phone} hint="Empty switches the alerts off" />
@@ -784,6 +785,24 @@ function LinkBox({ batch, onSaved }) {
   );
 }
 
+/** When the students of one batch get an SMS before each class */
+function Reminder({ batch, onSaved }) {
+  const [problem, setProblem] = useState('');
+  const save = async (e) => {
+    try { await api(`/admin/batches/${batch.id}/remind`, 'PUT', { minutes: Number(e.target.value) }); setProblem(''); } catch (err) { setProblem(err.message); }
+    onSaved();
+  };
+  return (
+    <label className="remind"><FaBell aria-hidden="true" />Reminder SMS
+      <select value={batch.remind_minutes} onChange={save}>
+        {[[0, 'Off'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before'], [180, '3 hours before']].map(([m, text]) => <option key={m} value={m}>{text}</option>)}
+      </select>
+      {batch.remind_minutes > 0 && <small>{batch.students} SMS for each class</small>}
+      {problem && <small className="bad" role="alert">{problem}</small>}
+    </label>
+  );
+}
+
 /** Every batch of every course on one page: time, students, Zoom link and attendance */
 function Batches() {
   const { data, error, reload } = useApi('/admin/timetable');
@@ -811,6 +830,7 @@ function Batches() {
         <button className="btn red">Add batch</button>
       </form>
       {!data.zoom && <p className="note bad">Zoom is not connected on this website yet. Until then, all students of a batch get the same link and could share it.</p>}
+      {!data.sms && <p className="note bad">The CRM is not connected, so no reminder SMS can be sent before the classes.</p>}
       {!list.length && <p className="state">No batches yet.</p>}
       <ul className="batch-list">
         {list.map((b) => (
@@ -825,6 +845,7 @@ function Batches() {
             </div>
             {b.clashes.length > 0 && <p className="note bad">Same class time as {b.clashes.join(', ')}. One Zoom user can usually run only one meeting at a time.</p>}
             {!b.over && <LinkBox batch={b} onSaved={reload} />}
+            {!b.over && data.sms && <Reminder batch={b} onSaved={reload} />}
             <div className="row-actions">
               <button type="button" onClick={() => setView({ plan: b.id })}>Classes</button>
               <button type="button" onClick={() => setView({ list: b.id })}>Students</button>
@@ -849,6 +870,8 @@ const TABS = {
   Blog: { icon: FaNewspaper, about: 'Articles on your website.', show: () => <Manager table="posts" /> },
   Vocabulary: { icon: FaSpellCheck, about: 'Words on the vocabulary page.', show: () => <Manager table="vocabulary" /> },
   Subscribers: { icon: FaBell, about: 'People who left their email address.', show: () => <Table url="/admin/subscribers" head={['Email', 'Date']} row={(s) => [s.email, day(s.created_at)]} /> },
+  Policies: { icon: FaFileLines, about: 'The refund, terms and privacy pages.', show: () => <Policies /> },
+  Settings: { icon: FaGear, about: 'Protect the login of this admin panel.', show: () => <Settings /> },
 };
 
 export default function Admin() {

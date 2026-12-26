@@ -142,6 +142,7 @@ function Payment() {
         <Field label="Transaction ID (TrxID)" name="trx_id" required minLength="6" maxLength="60" autoComplete="off" />
         <Result form={f} />
         <button className="btn red wide" disabled={f.busy}>Submit payment</button>
+        <p className="small-note">When you pay, you agree to our <a href="/terms" target="_blank">Terms</a> and <a href="/refund" target="_blank">Refund Policy</a>.</p>
       </form>
     );
   }

@@ -9,7 +9,23 @@ import { rememberedAd } from '../LeadForm.jsx';
 export function AccountForm({ mode, extra, children }) {
   const { setUser } = useUser();
   const signup = mode === 'register';
-  const f = useForm(async (v) => setUser((await api(`/${mode}`, 'POST', signup ? { ...v, ...extra, ad: rememberedAd() } : v)).user));
+  const [sent, setSent] = useState(null); // the admin login goes on with a code by SMS
+  const f = useForm(async (v) => {
+    const r = await api(`/${mode}`, 'POST', signup ? { ...v, ...extra, ad: rememberedAd() } : v);
+    if (r.ticket) setSent(r); else setUser(r.user);
+  });
+  const code = useForm(async (v) => setUser((await api('/login/code', 'POST', { ...v, ticket: sent.ticket })).user));
+  if (sent) {
+    return (
+      <form key="code" onSubmit={code.onSubmit}>
+        <p>We sent a 6-digit code by SMS to <b>{sent.phone}</b>. It works for 10 minutes.</p>
+        <Field label="Code from the SMS" name="code" inputMode="numeric" autoComplete="one-time-code" required maxLength="7" autoFocus />
+        <Result form={code} />
+        <button className="btn red wide" disabled={code.busy}>Log in</button>
+        <p className="switch"><button type="button" className="as-link" onClick={() => setSent(null)}>Start again</button></p>
+      </form>
+    );
+  }
   return (
     <form onSubmit={f.onSubmit}>
       {signup && <Field label="Full name" name="name" required maxLength="120" autoComplete="name" />}
@@ -19,6 +35,7 @@ export function AccountForm({ mode, extra, children }) {
         hint={signup ? 'At least 8 characters' : undefined} autoComplete={signup ? 'new-password' : 'current-password'} />
       <Result form={f} />
       <button className="btn red wide" disabled={f.busy}>{signup ? 'Register' : 'Log in'}</button>
+      {signup && <p className="small-note">When you register, you agree to our <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy Policy</a>.</p>}
       {children}
     </form>
   );

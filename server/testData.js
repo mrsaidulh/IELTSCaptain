@@ -24,7 +24,7 @@ export const STUDENTS = [
   { name: 'Hand Added', email: 'hand@example.com', phone: '01200000013', method: 'cash', orders: [['IELTS Reading Module', 'R11', 2500, 'approved']] },
 ];
 // Children before parents
-const TABLES = ['attendance', 'class_sessions', 'class_joins', 'zoom_links', 'student_devices', 'device_codes', 'password_resets',
+const TABLES = ['class_reminders', 'attendance', 'class_sessions', 'class_joins', 'zoom_links', 'student_devices', 'device_codes', 'password_resets',
   'course_interests', 'course_waiters', 'lesson_progress', 'sms_queue', 'crm_queue', 'messages', 'subscribers'];
 const same = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const stamp = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');

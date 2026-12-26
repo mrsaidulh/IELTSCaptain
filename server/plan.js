@@ -111,7 +111,7 @@ export function createPlan(db, { checkLink }) {
       const c = await read(b, body, old);
       await db.run('UPDATE planned_classes SET topic_id = ?, title = ?, starts_at = ?, minutes = ?, join_url = ? WHERE id = ?', [c.topic_id, c.title, c.starts_at, c.minutes, c.join_url, id]);
       await spread(b, c, body);
-      return { batch: b.id, url: c.join_url };
+      return { batch: b.id, url: c.join_url, before: b, startsAt: c.starts_at, oldStart: old.starts_at };
     },
     /** No class on this day. With shift, its topic and all later ones move to the next class, and one class comes at the end. */
     async cancel(id, { cancelled, shift }) {
@@ -126,6 +126,7 @@ export function createPlan(db, { checkLink }) {
         for (let i = row.length - 1; i > 0; i -= 1) await db.run('UPDATE planned_classes SET topic_id = ?, join_url = ? WHERE id = ?', [row[i - 1].topic_id, row[i - 1].join_url, row[i].id]);
       }
       await db.run('UPDATE planned_classes SET cancelled = ? WHERE id = ?', [cancelled ? 1 : 0, id]);
+      return { batch: b, startsAt: c.starts_at, changed: !!c.cancelled !== cancelled };
     },
     /** Before a topic is deleted: its finished classes keep the name, and coming classes stop the deleting. */
     async dropTopic(id) {

@@ -22,6 +22,7 @@ import Course from './pages/Course.jsx';
 import { Checkout, Courses, Dashboard, StudentDashboard } from './pages/Learning.jsx';
 import { Blogs, Contact, Gallery, NotFound, Post, Vocabulary } from './pages/Content.jsx';
 
+const Policy = lazy(() => import('./pages/Policy.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 
 
@@ -77,6 +78,7 @@ function App() {
             <Route path="/gallery" element={<Gallery />} />
             <Route path="/blogs" element={<Blogs />} />
             <Route path="/blogs/:slug" element={<Post />} />
+            {['refund', 'terms', 'privacy'].map((slug) => <Route key={slug} path={`/${slug}`} element={<Policy key={slug} slug={slug} />} />)}
             {user === undefined ? <Route path="*" element={<Loading />} /> : (
               <>
                 <Route path="/login" element={<Auth key="login" mode="login" />} />

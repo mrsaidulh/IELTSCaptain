@@ -11,6 +11,7 @@
     "dev": "concurrently -k -n api,web \"node --watch server/index.js 4000\" \"vite\"",
     "build": "vite build",
     "test-data": "node server/testData.js",
+    "admin-code-off": "node server/adminCodeOff.js",
     "fix-samples": "node server/fixSamples.js",
     "start": "node server/index.js",
     "test": "node --test server/test/site.test.js"

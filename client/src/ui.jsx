@@ -67,6 +67,8 @@ export function useForm(send) {
 
 const SOCIAL = [['facebook', 'Facebook', FaFacebookF], ['youtube', 'YouTube', FaYoutube], ['instagram', 'Instagram', FaInstagram]];
 
+const Policies = () => <><Link to="/refund">Refund Policy</Link><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link></>;
+
 export function Footer() {
   const f = useForm((v) => api('/subscribe', 'POST', v));
   return (
@@ -101,7 +103,7 @@ export function Footer() {
           </div>
         </div>
       </div>
-      <p className="copyright">© {new Date().getFullYear()} {site.name}. All Rights Reserved.</p>
+      <p className="copyright">© {new Date().getFullYear()} {site.name}. All Rights Reserved. <Policies /></p>
     </footer>
   );
 }
@@ -110,7 +112,7 @@ export const SlimFooter = () => (
   <footer className="slim-footer">
     <div className="wrap">
       <span>© {new Date().getFullYear()} {site.name}</span>
-      <Link to="/">Home</Link><Link to="/courses">Courses</Link><Link to="/contact">Contact Us</Link>
+      <Link to="/">Home</Link><Link to="/courses">Courses</Link><Link to="/contact">Contact Us</Link><Policies />
     </div>
   </footer>
 );

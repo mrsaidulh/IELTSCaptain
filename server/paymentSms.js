@@ -1,4 +1,4 @@
-// SMS about payments: to the owner when one arrives, to the student when it is checked.
+// SMS about payments: to the owner when one arrives, to the student when it is checked. And about live classes.
 // Each one waits in a table until the CRM has sent it, so none is lost while the CRM restarts.
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -10,15 +10,16 @@ export function createPaymentSms(db, crmSync) {
   let again = false;
 
   async function sendWaiting() {
-    const waiting = await db.all('SELECT id, body FROM sms_queue WHERE sent = 0 AND tries < ? AND created_at > ? ORDER BY id', [TRIES, Date.now() - DAY]);
-    for (const { id, body } of waiting) {
+    const waiting = await db.all('SELECT id, kind, body, expires_at FROM sms_queue WHERE sent = 0 AND tries < ? AND created_at > ? ORDER BY id', [TRIES, Date.now() - DAY]);
+    for (const { id, kind, body, expires_at } of waiting) {
+      if (expires_at > 0 && expires_at < Date.now()) continue; // the class has started
       try {
-        await crmSync.sendPaymentSms(JSON.parse(body));
+        await (kind === 'class' ? crmSync.sendClassSms : crmSync.sendPaymentSms)(JSON.parse(body));
       } catch (e) {
         // No answer in time: it may well have been sent, and a second copy costs money and confuses people.
         if (e.name !== 'TimeoutError') {
           await db.run('UPDATE sms_queue SET tries = tries + 1 WHERE id = ?', [id]);
-          console.error('Payment SMS not sent:', e.cause?.code || e.message);
+          console.error('SMS not sent:', e.cause?.code || e.message);
           continue;
         }
       }
@@ -63,9 +64,17 @@ export function createPaymentSms(db, crmSync) {
     async newPayment(orderId) { await add('new', (await owner())?.phone, orderId); },
     /** kind: approved, rejected, or added (an account made by the admin, still without a password) */
     toStudent: add,
+    /** The same news about one class for many students. It is not sent any more after `until`. */
+    async classNews(kind, phones, about, until) {
+      if (!crmSync.connected) return;
+      for (const phone of phones) {
+        await db.run('INSERT INTO sms_queue (kind, body, created_at, expires_at) VALUES (?, ?, ?, ?)', ['class', JSON.stringify({ kind, phone, ...about }), Date.now(), until]);
+      }
+      if (phones.length) flush();
+    },
     async status() {
-      const { n } = await db.get('SELECT COUNT(*) AS n FROM sms_queue WHERE sent = 0 AND created_at > ? AND (tries >= ? OR created_at < ?)',
-        [Date.now() - 7 * DAY, TRIES, Date.now() - DAY]);
+      const { n } = await db.get('SELECT COUNT(*) AS n FROM sms_queue WHERE sent = 0 AND created_at > ? AND (tries >= ? OR created_at < ? OR (expires_at > 0 AND expires_at < ?))',
+        [Date.now() - 7 * DAY, TRIES, Date.now() - DAY, Date.now()]);
       return { connected: crmSync.connected, phone: (await owner())?.phone || '', failed: Number(n) };
     },
     async setPhone(phone) { await db.run("UPDATE users SET phone = ? WHERE id = ?", [phone, (await owner()).id]); },

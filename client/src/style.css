@@ -730,3 +730,24 @@ body:has(.admin-shell) :is(.header, .slim-footer) { display: none; }
 .admin > .table-scroll tbody tr:hover, .admin > .rows li:hover { background: #fff6dc; }
 .admin > .rows li { border-bottom-color: #cdc5e0; }
 .admin > .rows { overflow: hidden; }
+
+/* Policy pages and small notes */
+.policy { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 60px; align-items: start; }
+.policy article { max-width: 75ch; font-size: 17px; }
+.policy article h2 { margin: 30px 0 8px; font-size: 22px; }
+.policy article p { margin-bottom: 12px; }
+.policy article ul { padding-left: 22px; margin-bottom: 12px; list-style: disc; }
+.policy article li { padding: 3px 0; }
+.policy aside h2:not(:first-child) { margin-top: 22px; }
+.policy aside h2 { font-size: 19px; }
+.policy aside > ul:last-child li { padding: 4px 0; }
+.copyright a { margin-left: 16px; }
+.small-note { margin-top: 12px; font-size: 14px; }
+.tell-me .small-note { margin-bottom: 0; }
+.narrow-panel { max-width: 640px; }
+.narrow-panel form, .narrow-panel .actions { margin-top: 16px; }
+.admin .panel h2 .badge { margin-left: 8px; font-size: 14px; font-weight: 400; vertical-align: middle; }
+.remind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--ink); }
+.remind svg { color: var(--navy); }
+.remind select { padding: 7px 10px; border: 1px solid #a8a4b5; border-radius: 8px; background: #fff; }
+@media (max-width: 960px) { .policy { grid-template-columns: minmax(0, 1fr); gap: 30px; } }
