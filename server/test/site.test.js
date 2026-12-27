@@ -986,6 +986,15 @@ test('Google gets the brand name, and a title and text for each page', async () 
   assert.ok(urls.includes('<loc>https://ieltscaptain.com/courses/seo-course</loc>'));
   assert.equal(/seo-hidden|admin|dashboard/.test(urls), false);
   assert.match(await (await fetch(`${at}/robots.txt`)).text(), /Sitemap: https:\/\/ieltscaptain\.com\/sitemap\.xml/);
+
+  // www goes to the main address, and the main address never goes anywhere
+  const open = (host, path) => new Promise((ok, no) => {
+    http.get({ port: server.address().port, path, headers: { host } }, (r) => { r.resume(); ok([r.statusCode, r.headers.location]); }).on('error', no);
+  });
+  assert.deepEqual(await open('www.ieltscaptain.com', '/courses/seo-course?fbclid=1'), [301, 'https://ieltscaptain.com/courses/seo-course?fbclid=1']);
+  assert.deepEqual(await open('www.ieltscaptain.com', '/robots.txt'), [301, 'https://ieltscaptain.com/robots.txt']);
+  assert.deepEqual(await open('ieltscaptain.com', '/robots.txt'), [200, undefined]);
+  assert.equal((await open('www.ieltscaptain.com', '/api/courses'))[0], 200);
 });
 
 test('the sample text and reviews can be replaced without touching the owner\'s own text', async () => {

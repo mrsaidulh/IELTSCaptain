@@ -823,6 +823,10 @@ export function createApp(db, env) {
 
   // ---- Built website (production) ----
   const seo = createSeo(db, env);
+  app.use((req, res, next) => {
+    const main = ['GET', 'HEAD'].includes(req.method) && seo.mainAddress(req.hostname, req.originalUrl);
+    return main ? res.redirect(301, main) : next();
+  });
   app.get('/robots.txt', (req, res) => res.type('text').send(seo.robots()));
   app.get('/sitemap.xml', async (req, res) => res.type('xml').send(await seo.sitemap()));
   const dist = path.join(import.meta.dirname, '..', 'dist');

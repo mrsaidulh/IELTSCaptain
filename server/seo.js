@@ -61,6 +61,8 @@ export function createSeo(db, env) {
 
   return {
     info, fill,
+    /** The main address for a page that was opened with www, so Google sees one website and not two */
+    mainAddress: (host, url) => (host === `www.${new URL(SITE).hostname}` ? `${SITE}${url}` : null),
     robots: () => `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`,
     async sitemap() {
       const courses = await db.all('SELECT slug FROM courses WHERE published = 1 ORDER BY id');
