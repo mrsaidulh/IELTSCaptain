@@ -14,6 +14,8 @@ export const site = {
   social: { facebook: FACEBOOK, youtube: '', instagram: '' },
   // The CRM behind the contact and webinar forms. "npm run dev" uses the CRM on this computer.
   crmUrl: import.meta.env.DEV ? 'http://localhost:3000' : 'https://crm.ieltscaptain.com',
+  // The number of your Meta Pixel, from Facebook Events Manager. Use the same one in the CRM. Empty turns it off.
+  metaPixelId: '',
   // Paste your Trustpilot page link to show the badge on reviews.
   trustpilotUrl: '',
 };

@@ -1,19 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { site } from './site.js';
-
-const KEY = 'ad-tracking';
-
-// Ad links carry tags such as ?utm_source=facebook. Remember them when the visitor arrives,
-// because they are gone from the address as soon as another page is opened.
-export function rememberAd() {
-  const tags = [...new URLSearchParams(window.location.search)].filter(([k]) => k.startsWith('utm_'));
-  if (!tags.length) return;
-  try { sessionStorage.setItem(KEY, new URLSearchParams(tags)); } catch { /* storage is blocked */ }
-}
-
-export function rememberedAd() {
-  try { return sessionStorage.getItem(KEY) || ''; } catch { return ''; }
-}
+import { trackLead } from './metaPixel.js';
+import { rememberedAd } from './adClick.js';
 
 function formUrl(path, params) {
   const query = new URLSearchParams(params);
@@ -32,6 +20,7 @@ export function LeadForm({ path = '/form', params, title = 'Free consultation fo
     const listen = ({ origin, source, data }) => {
       if (origin !== site.crmUrl || source !== frame.current?.contentWindow || data?.type !== 'crm-form') return;
       if (data.height) setHeight(data.height);
+      if (typeof data.lead === 'string') trackLead(data.lead);
       if (data.showTop && frame.current.getBoundingClientRect().top < 92) frame.current.scrollIntoView();
     };
     window.addEventListener('message', listen);

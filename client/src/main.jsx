@@ -12,7 +12,8 @@ import { PAGES, PRIVATE } from './pageInfo.js';
 import { site } from './site.js';
 import { UserContext, useUser } from './user.js';
 import { Footer, Header, Loading, SlimFooter, WhatsApp } from './ui.jsx';
-import { rememberAd } from './LeadForm.jsx';
+import { rememberAd } from './adClick.js';
+import { trackPage } from './metaPixel.js';
 import Home from './pages/Home.jsx';
 import Webinar from './pages/Webinar.jsx';
 import Offer from './pages/Offer.jsx';
@@ -46,6 +47,7 @@ function ScrollManager() {
   useEffect(() => {
     const path = pathname.replace(/\/+$/, '') || '/';
     document.title = PAGES[path]?.[0] || PRIVATE[path] || (path.startsWith('/admin') ? PRIVATE['/admin'] : site.name);
+    trackPage(path);
   }, [pathname]);
   useEffect(() => {
     const target = hash && document.getElementById(hash.slice(1));

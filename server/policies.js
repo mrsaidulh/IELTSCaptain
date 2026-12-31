@@ -80,13 +80,13 @@ We can change these rules. The newest version is always on this page. The laws o
 We do not sell your information. We use these services, and each gets only what it needs:
 - Zoom, for the live classes: your name and email address.
 - Our SMS company: your mobile number and the text of the SMS.
-- Facebook (Meta) and Google, to measure our ads: your name, email address and mobile number in a coded form, and what happened, such as "new student".
+- Facebook (Meta) and Google, to measure our ads: your name, email address and mobile number in a coded form, and what happened, such as "new student". When you send us a form, Meta also gets your internet address and browser type.
 - The companies that run our server and protect our website.
 
 We can also give information when the law asks for it.
 
 # Cookies
-We use a cookie to keep you logged in and one to recognise your class device. We also save in your browser which ad you came from.
+We use a cookie to keep you logged in and one to recognise your class device. If you came from an ad, we save its click number and a short code in your browser for up to 90 days, and the same in our own student system. If you message us on WhatsApp, the code is in your first message, so we know which ad brought you. Facebook (Meta) sets cookies on our public pages to see which ads bring people here.
 
 # Your choices
 - You can ask us what we know about you, and ask us to correct or delete it. We may have to keep payment records.

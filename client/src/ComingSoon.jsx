@@ -1,6 +1,6 @@
 // A course that is shown with a lock: nobody can buy it yet, but people can ask to hear when it opens.
 import { api } from './api.js';
-import { rememberedAd } from './LeadForm.jsx';
+import { rememberedAd } from './adClick.js';
 import { useUser } from './user.js';
 import { Field, Result, Soon, useForm } from './ui.jsx';
 

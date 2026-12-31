@@ -7,6 +7,7 @@ import { FiBook } from 'react-icons/fi';
 import { useUser } from './user.js';
 import { api, money } from './api.js';
 import { site } from './site.js';
+import { adRef } from './adClick.js';
 
 const NAV = [['/', 'Home'], ['/courses', 'Course'], ['/webinar', 'Free Webinar'], ['/vocabulary', 'Vocabulary'],
   ['/contact', 'Contact Us'], ['/gallery', 'Gallery'], ['/blogs', 'Blogs']];
@@ -124,9 +125,10 @@ export function WhatsApp() {
   if (!site.whatsapp || pathname.startsWith('/admin')) return null;
   const about = /^\/webinar/.test(pathname) ? 'the free webinar' : /^\/offer/.test(pathname) ? 'the webinar offer'
     : /^\/(courses|checkout)/.test(pathname) ? 'your IELTS course' : 'IELTS Captain';
+  const ref = adRef(); // staff type this code in the CRM, so it knows which ad brought the student
   return (
     <a className="wa" target="_blank" rel="noreferrer" aria-label="Ask on WhatsApp"
-      href={`https://wa.me/${site.whatsapp}?text=${encodeURIComponent(`Hello, I have a question about ${about}.`)}`}>
+      href={`https://wa.me/${site.whatsapp}?text=${encodeURIComponent(`Hello, I have a question about ${about}.${ref && ` (Ref: ${ref})`}`)}`}>
       <FaWhatsapp aria-hidden="true" /><span>Ask on WhatsApp</span>
     </a>
   );

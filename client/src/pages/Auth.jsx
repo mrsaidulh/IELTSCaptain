@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { api } from '../api.js';
 import { useUser } from '../user.js';
 import { Field, PageTitle, Result, useForm } from '../ui.jsx';
-import { rememberedAd } from '../LeadForm.jsx';
+import { rememberedAd } from '../adClick.js';
 
 /** The fields and button of "Register" or "Log in". extra goes to the server with a new account. */
 export function AccountForm({ mode, extra, children }) {

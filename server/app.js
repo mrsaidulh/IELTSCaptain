@@ -54,6 +54,9 @@ export function createApp(db, env) {
     contentSecurityPolicy: {
       directives: {
         'img-src': ["'self'", 'data:', 'https:'],
+        // The Meta Pixel (see client/src/metaPixel.js)
+        'script-src': ["'self'", 'https://connect.facebook.net'],
+        'connect-src': ["'self'", 'https://connect.facebook.net', 'https://www.facebook.com', crm], // the CRM saves ad clicks (client/src/adClick.js)
         'frame-src': ['https://www.youtube-nocookie.com', 'https://player.vimeo.com', crm],
         // Only force https in production, so local testing over http works.
         'upgrade-insecure-requests': prod ? [] : null,
