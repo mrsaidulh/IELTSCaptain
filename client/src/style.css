@@ -286,6 +286,7 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
   .about .wrap { grid-template-columns: 1fr; gap: 40px; }
   .stats ul { grid-template-columns: repeat(2, 1fr); gap: 16px; padding-top: 16px; }
   .stats li { margin-top: 0; }
+  .stats .not-on-phone { display: none; } /* four cards make two even rows */
   .contact-page { grid-template-columns: minmax(0, 1fr); }
   .contact-page > :last-child { order: -1; } /* the form comes first */
 }

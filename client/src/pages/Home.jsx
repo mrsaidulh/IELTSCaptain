@@ -82,9 +82,9 @@ export default function Home() {
 
       <section className="stats">
         <ul className="wrap">
-          {stats.map(([n, label], i) => {
+          {stats.map(([n, label, hide], i) => {
             const Icon = STAT_ICONS[i];
-            return <li key={label}><Icon aria-hidden="true" /><b>{n}</b><span>{label}</span></li>;
+            return <li key={label} className={hide}><Icon aria-hidden="true" /><b>{n}</b><span>{label}</span></li>;
           })}
         </ul>
       </section>

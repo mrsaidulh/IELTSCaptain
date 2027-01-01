@@ -23,7 +23,7 @@ export const stats = [
   ['100%', 'Live Online Classes'],
   ['4', 'IELTS Skills Taught'],
   ['25', 'Students per Batch'],
-  ['3', 'Classes Every Week'],
+  ['3', 'Classes Every Week', 'not-on-phone'],
   ['Free', 'IELTS Webinars'],
 ];
 
