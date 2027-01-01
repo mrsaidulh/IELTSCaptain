@@ -343,11 +343,11 @@ export function createApp(db, env) {
   // Someone who opened checkout in time may still be typing the Transaction ID when the offer ends.
   const GRACE = 30 * 60_000;
   const OFFERS = `SELECT o.slug, o.title, o.note, o.price, o.ends_at, o.course_id, c.slug AS c_slug, c.title AS c_title, c.price AS c_price,
-      c.image, c.summary, c.modules, c.instructor, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons
+      c.image, c.summary, c.duration, c.instructor, (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS lessons
     FROM offers o JOIN courses c ON c.id = o.course_id WHERE o.published = 1 AND c.published = 1 AND c.coming_soon = 0`;
   const showOffer = (o) => ({
     slug: o.slug, title: o.title, note: o.note, price: o.price, ends_at: Number(o.ends_at), now: Date.now(),
-    course: { slug: o.c_slug, title: o.c_title, price: o.c_price, image: o.image, summary: o.summary, modules: o.modules, instructor: o.instructor, lessons: Number(o.lessons) },
+    course: { slug: o.c_slug, title: o.c_title, price: o.c_price, image: o.image, summary: o.summary, duration: o.duration, instructor: o.instructor, lessons: Number(o.lessons) },
   });
   app.get('/api/offers', async (req, res) => {
     res.json((await db.all(`${OFFERS} AND o.ends_at > ? ORDER BY o.ends_at`, [Date.now()])).map(showOffer));

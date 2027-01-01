@@ -23,7 +23,7 @@ const FORMS = {
     label: (r) => (!r.published ? ['hidden', 'Hidden'] : r.coming_soon ? ['', 'Coming soon'] : ['approved', 'Open']),
     fields: [['title', 'Title'], ['slug', 'Web address name', 'text', 'Leave empty to create it from the title'],
       ['category', 'Category'], ['price', 'Price (BDT)', 'number'],
-      ['duration', 'Length of the course', 'text', 'For example: 12 weeks, 36 live classes'],
+      ['duration', 'Length of the course', 'text', 'For example: 12 live classes, 4 weeks. The course card shows the number of classes from here'],
       ['summary', 'Short summary'], ['image', 'Image link', 'text', 'Starts with https:// or /images/'],
       ['intro_video', 'Intro video link', 'text', 'YouTube or Vimeo. It replaces the image on the course page'],
       ['outcomes', 'What students will learn', 'area', 'One point on each line'],
@@ -35,7 +35,7 @@ const FORMS = {
       ['instructor', 'Instructor name'], ['teacher_bio', 'About the instructor', 'area', 'Experience, your own IELTS score, how you teach'],
       ['teacher_photo', 'Instructor photo link', 'text', 'Starts with https:// or /images/'],
       ['faq', 'Common questions', 'area', 'First line: the question. Next lines: the answer. Leave an empty line before the next question'],
-      ['modules', 'Number of modules', 'number', '0 hides it'], ['published', 'Admission', 'admission']],
+      ['published', 'Admission', 'admission']],
   },
   batches: {
     one: 'batch', title: (r) => `${r.name}: ${plainDay(r.starts_on)}`,

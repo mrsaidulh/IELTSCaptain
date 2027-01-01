@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FaCheck } from 'react-icons/fa6';
-import { money, useApi } from '../api.js';
+import { liveClasses, money, useApi } from '../api.js';
 import { site } from '../site.js';
 import { Dashes, Loading, Problem } from '../ui.jsx';
 import { when } from '../webinar.js';
@@ -41,7 +41,7 @@ export default function Offer() {
   const open = left > 0;
   const at = when({ startsAt: o.ends_at });
   const { course } = o;
-  const facts = [course.modules > 0 && `${course.modules} modules`, course.lessons > 0 && `${course.lessons} lessons`, course.instructor && `Instructor: ${course.instructor}`].filter(Boolean);
+  const facts = [liveClasses(course), course.lessons > 0 && `${course.lessons} lessons`, course.instructor && `Instructor: ${course.instructor}`].filter(Boolean);
 
   return (
     <div className="webinar">

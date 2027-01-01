@@ -33,6 +33,12 @@ export function useApi(url) {
   return { data: current.data, error: current.error, reload };
 }
 
+/** "12 Live Classes", read from the length of the course in admin ("12 live classes, 4 weeks"), or '' when it has no such number. */
+export const liveClasses = (c) => {
+  const n = Number((c.duration || '').match(/(\d+)\s*(?:live\s*)?(?:online\s*)?(?:class|session)/i)?.[1] || 0);
+  return n ? `${n} Live ${n === 1 ? 'Class' : 'Classes'}` : '';
+};
+
 export const money = (n) => `${Number(n).toLocaleString('en-US')} BDT`;
 export const day = (s) => new Date(`${s.replace(' ', 'T')}Z`)
   .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });

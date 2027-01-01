@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  FaBars, FaFacebookF, FaInstagram, FaLocationDot, FaPhone, FaEnvelopeOpenText, FaPlane, FaStar, FaUser, FaWhatsapp, FaXmark, FaYoutube, FaLock,
+  FaBars, FaFacebookF, FaInstagram, FaLocationDot, FaPhone, FaEnvelopeOpenText, FaPlane, FaStar, FaUser, FaVideo, FaWhatsapp, FaXmark, FaYoutube, FaLock,
 } from 'react-icons/fa6';
-import { FiBook } from 'react-icons/fi';
 import { useUser } from './user.js';
-import { api, money } from './api.js';
+import { api, liveClasses, money } from './api.js';
 import { site } from './site.js';
 
 const NAV = [['/', 'Home'], ['/courses', 'Course'], ['/webinar', 'Free Webinar'], ['/vocabulary', 'Vocabulary'],
@@ -199,7 +198,7 @@ export const CourseCard = ({ c }) => (
       <div className="course-meta">
         <img src={c.teacher_photo || '/images/instructor.webp'} alt="" width="40" height="40" loading="lazy" />
         <span>{c.instructor}</span>
-        {c.modules > 0 && <span className="modules"><FiBook aria-hidden="true" />{c.modules} {c.modules === 1 ? 'Module' : 'Modules'}</span>}
+        {liveClasses(c) && <span className="live-count"><FaVideo aria-hidden="true" />{liveClasses(c)}</span>}
       </div>
       <p>{c.summary}</p>
       <div className="course-foot">

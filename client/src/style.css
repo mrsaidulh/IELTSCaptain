@@ -109,8 +109,8 @@ section { position: relative; }
 .course-body h3 { margin: 7px 0 14px; font-size: 24px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .course-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
 .course-meta img { border-radius: 50%; object-fit: cover; object-position: 50% 15%; }
-.modules { display: flex; align-items: center; gap: 8px; margin-left: 12px; padding: 4px 0 4px 17px; border-left: 1px solid #999; }
-.modules svg { font-size: 20px; color: var(--navy); }
+.live-count { display: flex; align-items: center; gap: 8px; margin-left: 12px; padding: 4px 0 4px 17px; border-left: 1px solid #999; }
+.live-count svg { font-size: 20px; color: var(--navy); }
 .course-body p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 22px; }
 .course-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 10px; border-top: 1px solid #ddd; }
 .course-foot strong { font-size: 16px; font-weight: 600; color: var(--red); white-space: nowrap; }
@@ -292,6 +292,9 @@ th { font-weight: 500; color: var(--ink); white-space: nowrap; }
 }
 @media (max-width: 700px) {
   .logo { width: 132px; }
+  .course-meta { flex-wrap: wrap; } /* a long name moves the class count to the next line */
+  .course-meta > span { font-size: 14px; white-space: nowrap; }
+  .live-count { gap: 6px; margin-left: 2px; padding-left: 10px; }
   .header-actions { gap: 2px; }
   .icon-link.login { flex-direction: column; justify-content: center; gap: 2px; }
   .icon-link.login span { font-size: 12px; line-height: 1; }
