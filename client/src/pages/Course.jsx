@@ -9,7 +9,7 @@ import { TellMe } from '../ComingSoon.jsx';
 import { site } from '../site.js';
 import { ReviewList } from '../Reviews.jsx';
 import { useUser } from '../user.js';
-import { Loading, Problem, Rating } from '../ui.jsx';
+import { Price, Loading, Problem, Rating } from '../ui.jsx';
 import { MyClass } from '../LiveClass.jsx';
 
 const lines = (text) => (text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -129,7 +129,7 @@ function Buy({ c, batch, onPick }) {
   const full = batches.length > 0 && !batch;
   return (
     <>
-      <p className="price">{money(c.price)}</p>
+      <p className="price"><Price c={c} /></p>
       <BatchChoice batches={batches} batch={batch} onPick={onPick} />
       {c.orderStatus === 'pending' ? <p className="note good">We are checking your payment. Your class page opens as soon as it is confirmed.</p>
         : full ? <><p className="note bad">This batch is full.</p><Link to="/contact" className="btn red wide">Ask about the next batch</Link></>

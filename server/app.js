@@ -206,7 +206,7 @@ export function createApp(db, env) {
 
   // ---- Public content ----
   /** The price of a locked course is not decided yet, so it does not leave the server. */
-  const asShown = (c) => (c.coming_soon ? { ...c, price: null } : c);
+  const asShown = (c) => (c.coming_soon ? { ...c, price: null, regular_price: null } : c);
 
   app.get('/api/courses', async (req, res) => {
     res.json((await db.all('SELECT * FROM courses WHERE published = 1 ORDER BY coming_soon, id')).map(asShown));

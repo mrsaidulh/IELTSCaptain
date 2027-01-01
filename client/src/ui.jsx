@@ -187,6 +187,18 @@ export const Rating = ({ value, reviews }) => (
   </div>
 );
 
+/** The price students pay, with the regular price crossed out when there is a discount. */
+export const Price = ({ c }) => {
+  const off = c.regular_price > c.price ? Math.floor((1 - c.price / c.regular_price) * 100) : 0;
+  return (
+    <span className="price-now">
+      {c.regular_price > c.price && <s><span className="sr">Regular price </span>{money(c.regular_price)}</s>}
+      <strong>{money(c.price)}</strong>
+      {off > 0 && <em>{off}% off</em>}
+    </span>
+  );
+};
+
 export const Soon = () => <span className="soon"><FaLock aria-hidden="true" />Coming soon</span>;
 
 export const CourseCard = ({ c }) => (
@@ -203,7 +215,7 @@ export const CourseCard = ({ c }) => (
       <p>{c.summary}</p>
       <div className="course-foot">
         {c.reviews > 0 ? <Rating value={c.rating} reviews={c.reviews} /> : <span />}
-        {c.coming_soon ? <Soon /> : <strong>{money(c.price)}</strong>}
+        {c.coming_soon ? <Soon /> : <Price c={c} />}
       </div>
     </div>
   </Link>

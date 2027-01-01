@@ -35,7 +35,7 @@ export function newPassword(body) {
 // Tables the admin can edit: [column, type, max length]. "required" means it cannot be empty.
 export const EDITABLE = {
   courses: [['slug', 'slug'], ['title', 'required', 190], ['category', 'text', 80], ['instructor', 'text', 120],
-    ['modules', 'int'], ['summary', 'text', 500], ['description', 'text', 20000], ['price', 'int'],
+    ['modules', 'int'], ['summary', 'text', 500], ['description', 'text', 20000], ['price', 'int'], ['regular_price', 'regular'],
     ['image', 'url', 500], ['published', 'bool'], ['coming_soon', 'bool'],
     ['duration', 'text', 120], ['intro_video', 'url', 500], ['outcomes', 'text', 5000], ['includes', 'text', 5000],
     ['syllabus', 'text', 20000], ['requirements', 'text', 5000], ['audience', 'text', 5000],
@@ -62,6 +62,11 @@ export function readRow(table, body) {
       const n = Number(v || 0);
       const ok = type === 'int' ? Number.isInteger(n) && n >= 0 && n <= 1e8 : n >= 0 && n <= 5;
       return ok ? n : fail(400, `${col} is not a valid number.`);
+    }
+    if (type === 'regular') { // the price before the discount, 0 for none
+      const n = Number(v || 0);
+      if (!Number.isInteger(n) || n < 0 || n > 1e8) fail(400, 'Please enter the regular price in BDT.');
+      return !n || n > Number(body.price || 0) ? n : fail(400, 'The regular price must be higher than the price students pay. Write 0 if there is no discount.');
     }
     if (type === 'price') return Number.isInteger(Number(v)) && v >= 1 && v <= 1e8 ? Number(v) : fail(400, 'Please enter the price in BDT.');
     if (type === 'time') {

@@ -185,6 +185,7 @@ const ADDED = [
   ['orders', 'batch_id', 'INT NOT NULL DEFAULT 0'],
   // The course page. TEXT cannot have a default in MySQL, so these start as NULL.
   ...['outcomes', 'includes', 'syllabus', 'requirements', 'audience', 'teacher_bio', 'faq'].map((c) => ['courses', c, 'TEXT']),
+  ['courses', 'regular_price', 'INT'], // before the discount; NULL until it was set once
   ['courses', 'duration', "VARCHAR(120) NOT NULL DEFAULT ''"],
   ['courses', 'intro_video', "VARCHAR(500) NOT NULL DEFAULT ''"],
   ['courses', 'teacher_photo', "VARCHAR(500) NOT NULL DEFAULT ''"],

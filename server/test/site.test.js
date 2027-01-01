@@ -6,7 +6,7 @@ import { createApp } from '../app.js';
 import { seed } from '../seed.js';
 import { createSeo } from '../seo.js';
 import { fixSamples } from '../fixSamples.js';
-import { useOwnPictures } from '../pictures.js';
+import { setRegularPrices, useOwnPictures } from '../ourCourses.js';
 import { STUDENTS, addTestStudents, freshBackup, look, makeClassLists, removeStudents } from '../testData.js';
 import { classState, scheduleText } from '../classTime.js';
 import { createReminders } from '../reminders.js';
@@ -1236,6 +1236,28 @@ test('the old course photos are replaced, and a picture chosen by the owner stay
   assert.deepEqual([await image('ielts-reading'), await image('ielts-writing'), await image('another-course')],
     ['/images/ielts-reading.webp', 'https://example.com/mine.jpg', '/images/course-4.webp']);
   await db.run("DELETE FROM courses WHERE slug IN ('ielts-reading', 'ielts-writing', 'another-course')");
+});
+
+test('a regular price shows a discount, students pay the price, and the owner can change or hide it', async () => {
+  const admin = client();
+  await admin('POST', '/login', { email: 'boss@example.com', password: 'test-admin-pass' });
+  const { id } = await db.run("INSERT INTO courses (slug, title, summary, description, price, published) VALUES ('ielts-speaking', 'Regular', 'x', 'x', 2999, 1)");
+  const other = await db.run("INSERT INTO courses (slug, title, summary, description, price, published) VALUES ('regular-other', 'Other', 'x', 'x', 2999, 1)");
+  await setRegularPrices(db);
+  const row = (i) => db.get('SELECT * FROM courses WHERE id = ?', [i]);
+  assert.deepEqual([(await row(id)).regular_price, (await row(other.id)).regular_price], [3500, null]);
+  const save = async (more) => (await admin('PUT', `/admin/courses/${id}`, { ...(await row(id)), ...more })).status;
+  assert.equal(await save({ regular_price: 2999 }), 400);
+  assert.equal(await save({ regular_price: 2500 }), 400);
+  assert.equal(await save({ regular_price: 4000 }), 200);
+  const shown = async () => { const { price, regular_price: regular } = (await admin('GET', '/courses')).data.find((c) => c.id === id); return [price, regular]; };
+  assert.deepEqual(await shown(), [2999, 4000]);
+  assert.equal(await save({ regular_price: '0' }), 200);
+  await setRegularPrices(db); // the owner's 0 stays
+  assert.deepEqual(await shown(), [2999, 0]);
+  assert.equal(await save({ regular_price: 4000, coming_soon: 1 }), 200);
+  assert.deepEqual(await shown(), [null, null]);
+  await db.run('DELETE FROM courses WHERE id IN (?, ?)', [id, other.id]);
 });
 
 test('the policy pages have a text, and the admin can change it', async () => {
