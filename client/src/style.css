@@ -636,7 +636,6 @@ p.batch-card { margin: 10px 0 18px; }
 /* A course that is shown but not open yet */
 .soon { display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 999px; background: #fff3d6; color: #7a5200; font-size: 15px; font-weight: 500; white-space: nowrap; }
 .soon svg { flex: none; font-size: 13px; }
-.is-locked .course-img { filter: grayscale(0.7); opacity: 0.8; }
 .tell-me { scroll-margin-top: 110px; }
 .tell-me .soon { font-size: 18px; }
 .tell-me p { margin: 14px 0; }

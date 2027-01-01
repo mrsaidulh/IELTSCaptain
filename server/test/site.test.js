@@ -6,6 +6,7 @@ import { createApp } from '../app.js';
 import { seed } from '../seed.js';
 import { createSeo } from '../seo.js';
 import { fixSamples } from '../fixSamples.js';
+import { useOwnPictures } from '../pictures.js';
 import { STUDENTS, addTestStudents, freshBackup, look, makeClassLists, removeStudents } from '../testData.js';
 import { classState, scheduleText } from '../classTime.js';
 import { createReminders } from '../reminders.js';
@@ -1222,6 +1223,19 @@ test('the admin login asks for a code by SMS once the owner switched it on', asy
   assert.equal((await boss('POST', '/admin/login-code/off', { password: 'no' })).status, 403);
   assert.equal((await boss('POST', '/admin/login-code/off', { password: secret.password })).status, 200);
   assert.equal((await visitor()('POST', '/login', secret)).data.user.role, 'admin');
+});
+
+test('the old course photos are replaced, and a picture chosen by the owner stays', async () => {
+  const add = (slug, image) => db.run("INSERT INTO courses (slug, title, summary, description, price, image) VALUES (?, 'x', 'x', 'x', 5, ?)", [slug, image]);
+  await db.run("DELETE FROM courses WHERE slug IN ('ielts-reading', 'ielts-writing')");
+  await add('ielts-reading', '/images/course-4.webp');
+  await add('ielts-writing', 'https://example.com/mine.jpg');
+  await add('another-course', '/images/course-4.webp');
+  await useOwnPictures(db); await useOwnPictures(db);
+  const image = async (slug) => (await db.get('SELECT image FROM courses WHERE slug = ?', [slug])).image;
+  assert.deepEqual([await image('ielts-reading'), await image('ielts-writing'), await image('another-course')],
+    ['/images/ielts-reading.webp', 'https://example.com/mine.jpg', '/images/course-4.webp']);
+  await db.run("DELETE FROM courses WHERE slug IN ('ielts-reading', 'ielts-writing', 'another-course')");
 });
 
 test('the policy pages have a text, and the admin can change it', async () => {

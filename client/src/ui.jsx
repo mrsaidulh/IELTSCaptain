@@ -190,7 +190,7 @@ export const Rating = ({ value, reviews }) => (
 export const Soon = () => <span className="soon"><FaLock aria-hidden="true" />Coming soon</span>;
 
 export const CourseCard = ({ c }) => (
-  <Link to={`/courses/${c.slug}`} className={`course-card${c.coming_soon ? ' is-locked' : ''}`}>
+  <Link to={`/courses/${c.slug}`} className="course-card">
     <img className="course-img" src={c.image || '/images/about.webp'} alt="" loading="lazy" />
     <div className="course-body">
       <span className="tag">{c.category}</span>
