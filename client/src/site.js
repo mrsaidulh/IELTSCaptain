@@ -21,7 +21,7 @@ export const site = {
 // Only facts you can prove. Student numbers and success rates belong here once you have counted them.
 export const stats = [
   ['100%', 'Live Online Classes'],
-  ['4', 'IELTS Skills Taught'],
+  ['4', 'IELTS Four Modules'],
   ['25', 'Students per Batch'],
   ['3', 'Classes Every Week', 'not-on-phone'],
   ['Free', 'IELTS Webinars'],
