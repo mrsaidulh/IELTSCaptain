@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  FaArrowRight, FaBookOpen, FaCalendarDays, FaChartColumn, FaCheck, FaClipboardCheck, FaCommentDots, FaGraduationCap, FaStar, FaUsers, FaVideo,
+  FaArrowRight, FaBookOpen, FaCalendarDays, FaChartColumn, FaCheck, FaClipboardCheck, FaCommentDots, FaChalkboardUser, FaStar, FaUsers, FaVideo,
 } from 'react-icons/fa6';
 import { MdVideoSettings } from 'react-icons/md';
 import { useApi } from '../api.js';
@@ -10,7 +10,7 @@ import { Stars } from '../Reviews.jsx';
 import { WebinarStrip } from './Webinar.jsx';
 import { CourseCard, Dashes, Loading, Plane, Problem } from '../ui.jsx';
 
-const STAT_ICONS = [FaVideo, FaBookOpen, FaUsers, FaCalendarDays, FaGraduationCap];
+const STAT_ICONS = [FaVideo, FaBookOpen, FaUsers, FaCalendarDays, FaChalkboardUser];
 const POINTS = ['Expert-Led Online Classes', 'Comprehensive Skill-Based Preparation',
   'Innovative LMS for Flexible Learning', 'Fixed Batches and Class Times'];
 const FEATURES = [
